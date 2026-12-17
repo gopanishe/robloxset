@@ -4,8 +4,8 @@ root=$(cd "$(dirname "$0")" && pwd)
 tmp=$(mktemp -d)
 echo "$tmp"
 mkdir "$tmp/kit"
-cp "$root"/{robloxset,brief.py,catalog.py,placement.py,place.luau,director.md,routes.txt,ROUTER.md,toolchains.json,library.py,library.luau} "$tmp/kit/"
-cp -R "$root/skills" "$tmp/kit/"
+cp "$root"/{robloxset,brief.py,catalog.py,placement.py,place.luau,workflow.py,routes.txt,ROUTER.md,toolchains.json,library.py,library.luau} "$tmp/kit/"
+cp -R "$root/skills" "$root/references" "$tmp/kit/"
 cd "$tmp/kit"
 git init -q
 git add .

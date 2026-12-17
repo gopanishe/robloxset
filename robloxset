@@ -13,6 +13,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 import catalog
+import workflow
 
 ROOT = Path(__file__).resolve().parent
 KIT = Path(os.environ.get("ROBLOXSET_HOME", "~/RobloxStudioKit")).expanduser().resolve()
@@ -213,14 +214,14 @@ def routes():
         files = []
         for ref in refs.split():
             folder = (
-                ROOT / "skills/lihfolk" / ref[1:]
+                ROOT / "references/lihfolk" / ref[1:]
                 if ref.startswith("+")
-                else ROOT / "skills/ash" / ("roblox-" + ref)
+                else ROOT / "references/ash" / ("roblox-" + ref)
             )
             if ref in seen or key in table:
                 raise SystemExit("Duplicate route or reference: " + ref)
             seen.add(ref)
-            files.append(folder / "SKILL.md")
+            files.append(folder / "source.md")
         table[key] = (title, files, links.split(), rule)
     for title, files, links, rule in table.values():
         for link in links:
@@ -233,17 +234,18 @@ def guide(keys):
     table = routes()
     if not keys:
         for k, v in table.items():
-            print(k, v[0])
-    for key in dict.fromkeys(keys):
+            print("rs-" + k, v[0])
+    for key in dict.fromkeys(k.removeprefix("rs-") for k in keys):
         if key not in table:
             raise SystemExit("Unknown route " + key)
         title, files, links, rule = table[key]
-        print(key, title, rule, sep="\n")
+        print("rs-" + key, title, rule, sep="\n")
+        print(ROOT / "skills" / ("rs-" + key) / "SKILL.md")
         print("Справочники по порядку, только для нужной темы:")
         for f in files:
             print(f)
         if links:
-            print("Смежные темы:", " ".join(links))
+            print("Смежные темы:", workflow.tags(" ".join(links)))
 
 
 def search(words):
@@ -274,7 +276,7 @@ def doctor():
         "Assets": ASSETS / "INDEX.md",
         "StudioMCP": MCP,
         "Project": MODULE / "ROUTER.md",
-        "Codex": Path(".agents/skills/roblox-director/SKILL.md"),
+        "Codex": Path(".agents/skills/rs-director/SKILL.md"),
     }
     checks["PNG reader"] = KIT / "pypng.whl"
     checks["Types"] = KIT / "globalTypes.d.luau"
@@ -290,12 +292,13 @@ def doctor():
         print("OK" if path.is_file() else "MISSING", name, path)
     table = routes()
     files = [f for _, refs, _, _ in table.values() for f in refs]
+    files.extend(Path(".agents/skills") / ("rs-" + k) / "SKILL.md" for k in table)
     missing = [str(f) for f in files if not f.exists()]
     print(
         len(table),
         "routes,",
         len(files),
-        "references,",
+        "skill and reference files,",
         len(missing),
         "missing",
         *missing,
@@ -333,6 +336,7 @@ def scaffold():
             "tools",
             "AGENTS.md",
             "docs",
+            "ROADMAP.md",
             "README.md",
             "LICENSE",
         }
@@ -368,7 +372,7 @@ def attach(dest):
         "AGENTS.md",
         ".agents",
         ".agents/skills",
-        ".agents/skills/roblox-director",
+        ".agents/skills/rs-director",
         "docs",
         "docs/roblox",
     ):
@@ -437,15 +441,6 @@ def attach(dest):
             )
     if not (MODULE / "ROUTER.md").exists():
         raise SystemExit("Wrong submodule")
-    skill = Path(".agents/skills/roblox-director")
-    target = skill / "SKILL.md"
-    content = (MODULE / "director.md").read_text(encoding="utf-8")
-    if target.is_symlink() or (
-        target.exists() and target.read_text(encoding="utf-8") != content
-    ):
-        raise SystemExit(f"Existing skill conflicts: {target}")
-    skill.mkdir(parents=True, exist_ok=True)
-    target.write_text(content, encoding="utf-8")
     agents = Path("AGENTS.md")
     if not agents.exists() or "tools/robloxset/ROUTER.md" not in agents.read_text(
         encoding="utf-8"
@@ -462,6 +457,7 @@ def attach(dest):
             encoding="utf-8",
         )
     scaffold()
+    workflow.sync(MODULE)
     run("git", "status", "--short")
 
 
@@ -481,10 +477,19 @@ def main():
 
         return brief.main(sys.argv[2:], ROOT, KIT, VAULT, routes())
     if sys.argv[1:2] == ["skills"]:
-        routed = {f for _, refs, _, _ in routes().values() for f in refs}
-        for f in sorted((ROOT / "skills").glob("*/*/SKILL.md")):
-            if all(word.lower() in f.parent.name.lower() for word in sys.argv[2:]):
-                print("route" if f in routed else "reference", f)
+        for key, (title, *_) in routes().items():
+            if all(
+                word.lower() in ("rs-" + key + " " + title).lower()
+                for word in sys.argv[2:]
+            ):
+                print("rs-" + key, title)
+        return
+    if sys.argv[1:2] == ["next"]:
+        print("План — ROADMAP.md")
+        return
+    if sys.argv[1:2] == ["roadmap"]:
+        path = Path("ROADMAP.md")
+        print(path.read_text(encoding="utf-8") if path.exists() else workflow.roadmap())
         return
     if sys.argv[1:2] == ["import"]:
         import library
@@ -502,6 +507,8 @@ def main():
         "command",
         choices=[
             "place",
+            "next",
+            "roadmap",
             "brief",
             "skills",
             "import",
@@ -535,11 +542,11 @@ def main():
         install(a.lite)
         if not a.no_studio:
             configure()
+        if cmd == "install" and MODULE.resolve() == ROOT:
+            workflow.sync(MODULE)
         if cmd == "init":
             attach(Path(a.args[0]).resolve())
-            print(
-                "Next: open this folder in Codex. Run python tools/robloxset/robloxset doctor, then serve. Connect Rojo in Studio."
-            )
+            print("Открой папку игры в новой сессии Codex.")
     elif cmd == "update":
         if output("git", "-C", MODULE, "status", "--porcelain"):
             raise SystemExit("Dirty submodule")
@@ -570,6 +577,7 @@ def main():
     elif cmd == "assets":
         search(a.args)
     elif cmd == "serve":
+        workflow.show("serve")
         run(binary("rojo"), "serve", *a.args)
     elif cmd == "check":
         with tempfile.TemporaryDirectory() as tmp:
@@ -602,7 +610,16 @@ def main():
 
 
 if __name__ == "__main__":
+    command = sys.argv[1] if len(sys.argv) > 1 else "help"
+    failed = True
     try:
         main()
+        failed = False
+    except SystemExit as exc:
+        failed = bool(exc.code)
+        raise
     except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as err:
         sys.exit(f"Robloxset: {err}. Check install, doctor and Studio connection.")
+    finally:
+        if command != "serve" or failed:
+            workflow.show(command, sys.argv[2:], failed)

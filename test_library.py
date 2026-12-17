@@ -59,11 +59,11 @@ class ResourceTests(unittest.TestCase):
 
 class IntegrationTests(unittest.TestCase):
     def test_vendored_sources(self):
-        files = set((ROOT / "skills").glob("*/*/SKILL.md"))
+        files = set((ROOT / "references").glob("*/*/source.md"))
         routed = [f for _, refs, _, _ in cli["routes"]().values() for f in refs]
         self.assertEqual(len(files), 62)
-        self.assertEqual(len(routed), 50)
-        self.assertEqual(len(set(routed)), 50)
+        self.assertEqual(len(routed), 51)
+        self.assertEqual(len(set(routed)), 51)
         self.assertTrue(set(routed) <= files)
 
     def test_image_roles(self):

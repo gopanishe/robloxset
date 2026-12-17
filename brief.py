@@ -138,15 +138,12 @@ def main(args, root, kit, vault, routes):
     a = p.parse_args(args)
     task = " ".join(a.task)
     topics = choose(task, a.topic)
-    print(" → ".join(topics + ["qa"]))
+    print(" → ".join("rs-" + name for name in topics + ["qa"]))
     for key in topics:
         print("-", WORK[key])
-        print(
-            "  Подробнее:",
-            ", ".join(str(f.parent.relative_to(root)) for f in routes[key][1][:2]),
-        )
+        print("  Навык: rs-" + key)
     print("Проверка.", routes["qa"][3])
-    modules = root / "skills/lihfolk/lihfolk-systems/src/Server"
+    modules = root / "references/lihfolk/lihfolk-systems/src/Server"
     names = list(dict.fromkeys(n for key in topics for n in MODULES.get(key, ())))
     if (
         "systems" in topics
