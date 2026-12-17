@@ -1,0 +1,467 @@
+#!/usr/bin/env python3
+import argparse
+import hashlib
+import json
+import os
+import platform
+import shutil
+import subprocess
+import sys
+import tempfile
+import zipfile
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+import catalog
+
+ROOT = Path(__file__).resolve().parent
+KIT = Path(os.environ.get("ROBLOXSET_HOME", "~/RobloxStudioKit")).expanduser().resolve()
+VAULT = KIT / "lih" / "LihFolk Vault V2"
+ASSETS = KIT / "assets"
+MODULE = Path("tools/robloxset")
+MCP = Path("/Applications/RobloxStudio.app/Contents/MacOS/StudioMCP")
+PACKS = {
+    "ash": ("AshExplained/roblox-skills", "a3a7b940f0899d4a69c1a7df625996bdfc917388"),
+    "lih": ("lihfolk-cy/v2-vault", "666ae79627d888d11d96f8fd0c2925c35eb51c4f"),
+}
+SHA = "63a924b9fc03fbd3eb87c6c9183db31537f9ae1c6d43b602a48930d7bdedb3af"
+
+
+def run(*args, **kw):
+    subprocess.run(args, check=True, **kw)
+
+
+def output(*args):
+    return subprocess.check_output(args, text=True).strip()
+
+
+def fetch(url, name, digest):
+    dest = KIT / name
+    part = dest.with_suffix(".part")
+    if not dest.exists():
+        run("curl", "-fL", "--retry", "3", "-o", part, "https://github.com/" + url)
+    src = dest if dest.exists() else part
+    with src.open("rb") as f:
+        if hashlib.file_digest(f, "sha256").hexdigest() != digest:
+            raise SystemExit(f"SHA256 mismatch: {src}")
+    if src == part:
+        part.rename(dest)
+    return zipfile.ZipFile(dest)
+
+
+def binaries():
+    if (sys.platform, platform.machine()) != ("darwin", "arm64"):
+        print("Install CLI tools separately on this platform")
+        return
+    (KIT / "bin").mkdir(exist_ok=True)
+    types = KIT / "globalTypes.d.luau"
+    if not types.exists():
+        run(
+            "curl",
+            "-fsSL",
+            "--retry",
+            "3",
+            "-o",
+            types.with_suffix(".part"),
+            "https://raw.githubusercontent.com/JohnnyMorganz/luau-lsp/1.71.0/scripts/globalTypes.d.luau",
+        )
+        types.with_suffix(".part").rename(types)
+    if (
+        hashlib.sha256(types.read_bytes()).hexdigest()
+        != "e722cb7e0c4f50402f29c1d60d45fa9be107a5166627b0d3fa503c307df4069f"
+    ):
+        raise SystemExit("Incorrect Luau definitions checksum")
+    for line in (ROOT / "binaries.txt").read_text().splitlines():
+        name, url, digest = line.split()
+        target = KIT / "bin" / name
+        if target.is_file():
+            continue
+        with fetch(url, name + ".zip", digest) as z:
+            (item,) = [s for s in z.namelist() if Path(s).name == name]
+            target.write_bytes(z.read(item))
+            target.chmod(0o755)
+        run(target, "--version")
+
+
+def install(lite=False):
+    KIT.mkdir(parents=True, exist_ok=True)
+    for key, (repo, rev) in PACKS.items():
+        path = KIT / key
+        if not path.exists():
+            run("git", "init", "-q", path)
+            run(
+                "git",
+                "-C",
+                path,
+                "remote",
+                "add",
+                "origin",
+                f"https://github.com/{repo}.git",
+            )
+        if not (path / ".git").is_dir():
+            raise SystemExit(f"Unexpected path {path}")
+        if subprocess.call(
+            ["git", "-C", path, "rev-parse", "--verify", "-q", "HEAD"],
+            stdout=subprocess.DEVNULL,
+        ):
+            run("git", "-C", path, "fetch", "--depth=1", "origin", rev)
+            run("git", "-C", path, "checkout", "--detach", rev)
+        if output("git", "-C", path, "rev-parse", "HEAD") != rev:
+            raise SystemExit(
+                f"Unexpected revision in {path}. Set ROBLOXSET_HOME to a fresh directory."
+            )
+    binaries()
+    if not lite:
+        assets()
+        catalog.index(ASSETS, SHA)
+
+
+def assets():
+    marker = ASSETS / ".version"
+    if marker.exists() and marker.read_text() == SHA and (ASSETS / "INDEX.md").exists():
+        return
+    if ASSETS.exists():
+        raise SystemExit(f"Unmanaged assets at {ASSETS}")
+    url = "lihfolk-cy/v2-vault/releases/download/v2.5.0/LIH.FOLK.VAULT.V2.FULL.zip"
+    with (
+        fetch(url, "full.zip", SHA) as archive,
+        tempfile.TemporaryDirectory(dir=KIT) as tmp,
+    ):
+        for entry in archive.infolist():
+            if entry.filename.startswith("LihFolk Asset Pack/"):
+                archive.extract(entry, tmp)
+        folder = Path(tmp) / "LihFolk Asset Pack"
+        if not (folder / "INDEX.md").exists():
+            raise SystemExit("Missing asset index")
+        (folder / ".version").write_text(SHA)
+        folder.rename(ASSETS)
+
+
+def routes():
+    table = {}
+    seen = set()
+    for line in (ROOT / "routes.txt").read_text().splitlines():
+        key, title, refs, links, rule = line.split("|")
+        files = []
+        for ref in refs.split():
+            folder = (
+                KIT / "lih/skills" / ref[1:]
+                if ref.startswith("+")
+                else KIT / "ash" / ("roblox-" + ref)
+            )
+            if ref in seen or key in table:
+                raise SystemExit("Duplicate route or reference: " + ref)
+            seen.add(ref)
+            files.append(folder / "SKILL.md")
+        table[key] = (title, files, links.split(), rule)
+    for title, files, links, rule in table.values():
+        for link in links:
+            if link not in table:
+                raise SystemExit("Unknown route " + link)
+    return table
+
+
+def guide(keys):
+    table = routes()
+    if not keys:
+        for k, v in table.items():
+            print(k, v[0])
+    for key in dict.fromkeys(keys):
+        if key not in table:
+            raise SystemExit("Unknown route " + key)
+        title, files, links, rule = table[key]
+        print(key, title, rule, sep="\n")
+        print("Справочники по порядку, только для нужной темы:")
+        for f in files:
+            print(f)
+        if links:
+            print("Смежные темы:", " ".join(links))
+
+
+def search(words):
+    db = catalog.index(ASSETS, SHA)
+    for category, label, row in catalog.query(db, words, 10):
+        print(category, label, json.dumps(row, ensure_ascii=False))
+
+
+def configure():
+    if MCP.exists() and shutil.which("codex"):
+        if str(MCP) not in output("codex", "mcp", "list") and subprocess.call(
+            ["codex", "mcp", "get", "roblox-studio"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        ):
+            run("codex", "mcp", "add", "roblox-studio", "--", MCP)
+    rojo = KIT / "bin/rojo"
+    plugins = Path.home() / "Documents/Roblox/Plugins"
+    if rojo.exists() and MCP.exists() and not any(plugins.glob("*[Rr]ojo*")):
+        run(rojo, "plugin", "install")
+
+
+def doctor():
+    checks = {
+        "Vault": VAULT / "_tools/vault.py",
+        "Assets": ASSETS / "INDEX.md",
+        "StudioMCP": MCP,
+        "Project": MODULE / "ROUTER.md",
+        "Codex": Path(".agents/skills/roblox-director/SKILL.md"),
+    }
+    checks["Types"] = KIT / "globalTypes.d.luau"
+    checks["Catalog"] = KIT / "catalog.db"
+    registered = shutil.which("codex") and str(MCP) in output("codex", "mcp", "list")
+    print(
+        "OK" if registered else "MISSING",
+        "MCP registration (live connection not tested)",
+    )
+    for name in ("rojo", "selene", "stylua", "luau-lsp"):
+        checks[name] = KIT / "bin" / name
+    for name, path in checks.items():
+        print("OK" if path.is_file() else "MISSING", name, path)
+    table = routes()
+    files = [f for _, refs, _, _ in table.values() for f in refs]
+    missing = [str(f) for f in files if not f.exists()]
+    print(
+        len(table),
+        "routes,",
+        len(files),
+        "references,",
+        len(missing),
+        "missing",
+        *missing,
+    )
+    if missing or not registered or not all(p.is_file() for p in checks.values()):
+        sys.exit(1)
+
+
+def scaffold():
+    if any(
+        p.name
+        not in {
+            ".git",
+            ".gitmodules",
+            ".gitignore",
+            ".agents",
+            "tools",
+            "AGENTS.md",
+            "docs",
+            "README.md",
+            "LICENSE",
+        }
+        for p in Path.cwd().iterdir()
+    ):
+        return
+    tree = {"$className": "DataModel"}
+    for side, service in (
+        ("shared", "ReplicatedStorage"),
+        ("server", "ServerScriptService"),
+        ("client", "StarterPlayer"),
+    ):
+        path = Path("src") / side
+        path.mkdir(parents=True)
+        (path / ".gitkeep").touch()
+        node = {"Game" + side.title(): {"$path": str(path)}}
+        if side == "client":
+            node = {"StarterPlayerScripts": node}
+        tree[service] = node
+    Path("default.project.json").write_text(
+        json.dumps({"name": Path.cwd().name, "tree": tree}, indent=2) + "\n"
+    )
+
+
+def attach(dest):
+    if ROOT == dest or ROOT in dest.parents or dest in ROOT.parents:
+        raise SystemExit("Choose a separate project directory")
+    dest.mkdir(parents=True, exist_ok=True)
+    os.chdir(dest)
+    for path in (
+        "tools",
+        MODULE,
+        "AGENTS.md",
+        ".agents",
+        ".agents/skills",
+        ".agents/skills/roblox-director",
+        "docs",
+        "docs/roblox",
+    ):
+        if Path(path).is_symlink():
+            raise SystemExit(f"Refusing symlink {path}")
+    if not Path(".git").exists():
+        if (
+            subprocess.call(
+                ["git", "rev-parse", "--show-toplevel"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            == 0
+        ):
+            raise SystemExit("Choose repository root")
+        source = output("git", "-C", ROOT, "remote", "get-url", "origin") if "origin" in output("git", "-C", ROOT, "remote").split() else ROOT
+        head = output("git", "ls-remote", "--exit-code", source, "HEAD").split()[0]
+        fmt = {40: "sha1", 64: "sha256"}[len(head)]
+        run("git", "init", "-q", "--object-format=" + fmt)
+    if output("git", "ls-files", "--stage", "--", MODULE).startswith("160000 "):
+        url = output(
+            "git",
+            "config",
+            "-f",
+            ".gitmodules",
+            "--get",
+            "submodule.tools/robloxset.url",
+        )
+        if (MODULE / ".git").exists():
+            pass
+        elif url == str(ROOT):
+            run(
+                "git",
+                "-c",
+                "protocol.file.allow=always",
+                "submodule",
+                "update",
+                "--init",
+                "--",
+                MODULE,
+            )
+        else:
+            run("git", "submodule", "update", "--init", "--", MODULE)
+    else:
+        origin = (
+            output("git", "-C", ROOT, "remote", "get-url", "origin")
+            if "origin" in output("git", "-C", ROOT, "remote").split()
+            else ""
+        )
+        if origin.startswith(("https://", "git@", "ssh://")):
+            run("git", "submodule", "add", origin, MODULE)
+        else:
+            run(
+                "git",
+                "-c",
+                "protocol.file.allow=always",
+                "submodule",
+                "add",
+                "--",
+                ROOT,
+                MODULE,
+            )
+    if not (MODULE / "ROUTER.md").exists():
+        raise SystemExit("Wrong submodule")
+    skill = Path(".agents/skills/roblox-director")
+    target = skill / "SKILL.md"
+    content = (MODULE / "director.md").read_text()
+    if target.is_symlink() or (target.exists() and target.read_text() != content):
+        raise SystemExit(f"Existing skill conflicts: {target}")
+    skill.mkdir(parents=True, exist_ok=True)
+    target.write_text(content)
+    agents = Path("AGENTS.md")
+    if not agents.exists() or "tools/robloxset/ROUTER.md" not in agents.read_text():
+        with agents.open("a") as out:
+            out.write(
+                "\n## Roblox\nДля Roblox прочитай tools/robloxset/ROUTER.md. Если файл отсутствует, инициализируй подмодуль tools/robloxset.\n"
+            )
+    memory = Path("docs/roblox/CURRENT_STATE.md")
+    memory.parent.mkdir(parents=True, exist_ok=True)
+    if not memory.exists() and not memory.is_symlink():
+        memory.write_text(
+            "# Состояние игры\n\n## Проверено\n\n## Открытые вопросы\n\n## Следующий шаг\n"
+        )
+    scaffold()
+    run("git", "status", "--short")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "command",
+        choices=[
+            "init",
+            "install",
+            "update",
+            "doctor",
+            "guide",
+            "vault",
+            "assets",
+            "gallery",
+            "check",
+            "serve",
+        ],
+    )
+    parser.add_argument("args", nargs="*")
+    parser.add_argument("--lite", action="store_true", help="skip assets")
+    parser.add_argument(
+        "--no-studio",
+        action="store_true",
+        help="skip global MCP and Studio plugin setup",
+    )
+    a = parser.parse_args()
+    cmd = a.command
+    if cmd in ("install", "init"):
+        if cmd == "init" and len(a.args) != 1:
+            parser.error("init PATH")
+        install(a.lite)
+        if not a.no_studio:
+            configure()
+        if cmd == "init":
+            attach(Path(a.args[0]).resolve())
+    elif cmd == "update":
+        if output("git", "-C", MODULE, "status", "--porcelain"):
+            raise SystemExit("Dirty submodule")
+        origin = output("git", "-C", MODULE, "remote", "get-url", "origin")
+        if origin == str(ROOT):
+            run(
+                "git",
+                "-c",
+                "protocol.file.allow=always",
+                "submodule",
+                "update",
+                "--remote",
+                "--",
+                MODULE,
+            )
+        else:
+            run("git", "submodule", "update", "--remote", "--", MODULE)
+        run(MODULE / "robloxset", "install", *sys.argv[2:])
+        run("git", "diff", "--submodule", "--", MODULE)
+    elif cmd == "doctor":
+        doctor()
+    elif cmd == "guide":
+        guide(a.args)
+    elif cmd == "vault":
+        run(sys.executable, VAULT / "_tools/vault.py", " ".join(a.args))
+    elif cmd == "gallery":
+        catalog.gallery(ASSETS, catalog.index(ASSETS, SHA))
+    elif cmd == "assets":
+        search(a.args)
+    elif cmd == "serve":
+        run(KIT / "bin/rojo", "serve", *a.args)
+    elif cmd == "check":
+        with tempfile.TemporaryDirectory() as tmp:
+            if not any(
+                p.is_file() and p.suffix in (".lua", ".luau")
+                for p in Path("src").rglob("*")
+            ):
+                print("No Luau files in src. Checking Rojo build only.")
+                run(KIT / "bin/rojo", "build", "-o", tmp + "/game.rbxlx")
+                return
+            source_map = tmp + "/map.json"
+            run(KIT / "bin/rojo", "sourcemap", "--output", source_map)
+            commands = [
+                [
+                    "luau-lsp",
+                    "analyze",
+                    "--definitions=@roblox=" + str(KIT / "globalTypes.d.luau"),
+                    "--sourcemap",
+                    source_map,
+                    "src",
+                ],
+                ["stylua", "--check", "src"],
+                ["selene", "src"],
+                ["rojo", "build", "-o", tmp + "/game.rbxlx"],
+            ]
+            codes = [
+                subprocess.call([KIT / "bin" / name, *params])
+                for name, *params in commands
+            ]
+            sys.exit(int(any(codes)))
+
+
+if __name__ == "__main__":
+    main()
