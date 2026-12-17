@@ -19,7 +19,63 @@ KIT = Path(os.environ.get("ROBLOXSET_HOME", "~/RobloxStudioKit")).expanduser().r
 VAULT = KIT / "lih" / "LihFolk Vault V2"
 ASSETS = KIT / "assets"
 MODULE = Path("tools/robloxset")
-MCP = Path("/Applications/RobloxStudio.app/Contents/MacOS/StudioMCP")
+WIN = sys.platform == "win32"
+LOCAL = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData/Local"))
+
+
+def find_mcp():
+    if os.getenv("ROBLOXSET_MCP"):
+        return Path(os.environ["ROBLOXSET_MCP"])
+    if WIN:
+        if (LOCAL / "Roblox/mcp.bat").exists():
+            return LOCAL / "Roblox/mcp.bat"
+        paths = list((LOCAL / "Roblox/Versions").glob("*/StudioMCP.exe"))
+        return max(
+            paths,
+            key=lambda p: p.stat().st_mtime,
+            default=LOCAL / "Roblox/StudioMCP.exe",
+        )
+    return Path(
+        shutil.which("StudioMCP")
+        or "/Applications/RobloxStudio.app/Contents/MacOS/StudioMCP"
+    )
+
+
+MCP = find_mcp()
+
+
+def mcp_args():
+    if MCP.suffix.lower() == ".bat":
+        return ["cmd.exe", "/d", "/c", str(MCP)]
+    return [str(MCP)]
+
+
+def binary(name):
+    return KIT / "bin" / (name + ".exe" if WIN else name)
+
+
+def png_module():
+    path = KIT / "pypng.whl"
+    if not path.exists():
+        tmp = path.with_suffix(".part")
+        run(
+            "curl",
+            "-fsSL",
+            "--retry",
+            "3",
+            "-o",
+            tmp,
+            "https://files.pythonhosted.org/packages/3e/b9/3766cc361d93edb2ce81e2e1f87dd98f314d7d513877a342d31b30741680/pypng-0.20220715.0-py3-none-any.whl",
+        )
+        tmp.replace(path)
+    if (
+        hashlib.sha256(path.read_bytes()).hexdigest()
+        != "4a43e969b8f5aaafb2a415536c1a8ec7e341cd6a3f957fd5b5f32a4cfeed902c"
+    ):
+        raise SystemExit(f"Invalid PNG module checksum: {path}")
+    sys.path.insert(0, str(path))
+
+
 PACKS = {
     "ash": ("AshExplained/roblox-skills", "a3a7b940f0899d4a69c1a7df625996bdfc917388"),
     "lih": ("lihfolk-cy/v2-vault", "666ae79627d888d11d96f8fd0c2925c35eb51c4f"),
@@ -50,9 +106,15 @@ def fetch(url, name, digest):
 
 
 def binaries():
-    if (sys.platform, platform.machine()) != ("darwin", "arm64"):
-        print("Install CLI tools separately on this platform")
-        return
+    arch = platform.machine().lower()
+    arch = {"arm64": "aarch64", "amd64": "x86_64"}.get(arch, arch)
+    system = {"darwin": "macos", "win32": "windows"}.get(sys.platform, sys.platform)
+    key = system + "-" + arch
+    if key == "windows-aarch64":
+        key = "windows-x86_64"
+    tools = json.loads((ROOT / "toolchains.json").read_text(encoding="utf-8")).get(key)
+    if not tools:
+        raise SystemExit(f"Unsupported platform {key}. See toolchains.json")
     (KIT / "bin").mkdir(exist_ok=True)
     types = KIT / "globalTypes.d.luau"
     if not types.exists():
@@ -71,13 +133,12 @@ def binaries():
         != "e722cb7e0c4f50402f29c1d60d45fa9be107a5166627b0d3fa503c307df4069f"
     ):
         raise SystemExit("Incorrect Luau definitions checksum")
-    for line in (ROOT / "binaries.txt").read_text().splitlines():
-        name, url, digest = line.split()
-        target = KIT / "bin" / name
+    for name, (url, digest) in tools.items():
+        target = binary(name)
         if target.is_file():
             continue
         with fetch(url, name + ".zip", digest) as z:
-            (item,) = [s for s in z.namelist() if Path(s).name == name]
+            (item,) = [s for s in z.namelist() if Path(s).name == target.name]
             target.write_bytes(z.read(item))
             target.chmod(0o755)
         run(target, "--version")
@@ -85,7 +146,9 @@ def binaries():
 
 def install(lite=False):
     KIT.mkdir(parents=True, exist_ok=True)
+    print("Shared library:", KIT, flush=True)
     for key, (repo, rev) in PACKS.items():
+        print("Checking", repo, flush=True)
         path = KIT / key
         if not path.exists():
             run("git", "init", "-q", path)
@@ -112,13 +175,19 @@ def install(lite=False):
             )
     binaries()
     if not lite:
+        png_module()
+        print("Checking LihFolk assets (1.4 GB on first download)", flush=True)
         assets()
         catalog.index(ASSETS, SHA)
 
 
 def assets():
     marker = ASSETS / ".version"
-    if marker.exists() and marker.read_text() == SHA and (ASSETS / "INDEX.md").exists():
+    if (
+        marker.exists()
+        and marker.read_text(encoding="utf-8") == SHA
+        and (ASSETS / "INDEX.md").exists()
+    ):
         return
     if ASSETS.exists():
         raise SystemExit(f"Unmanaged assets at {ASSETS}")
@@ -140,7 +209,7 @@ def assets():
 def routes():
     table = {}
     seen = set()
-    for line in (ROOT / "routes.txt").read_text().splitlines():
+    for line in (ROOT / "routes.txt").read_text(encoding="utf-8").splitlines():
         key, title, refs, links, rule = line.split("|")
         files = []
         for ref in refs.split():
@@ -191,9 +260,11 @@ def configure():
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         ):
-            run("codex", "mcp", "add", "roblox-studio", "--", MCP)
-    rojo = KIT / "bin/rojo"
-    plugins = Path.home() / "Documents/Roblox/Plugins"
+            run("codex", "mcp", "add", "roblox-studio", "--", *mcp_args())
+    rojo = binary("rojo")
+    plugins = (
+        LOCAL / "Roblox/Plugins" if WIN else Path.home() / "Documents/Roblox/Plugins"
+    )
     if rojo.exists() and MCP.exists() and not any(plugins.glob("*[Rr]ojo*")):
         run(rojo, "plugin", "install")
 
@@ -206,6 +277,7 @@ def doctor():
         "Project": MODULE / "ROUTER.md",
         "Codex": Path(".agents/skills/roblox-director/SKILL.md"),
     }
+    checks["PNG reader"] = KIT / "pypng.whl"
     checks["Types"] = KIT / "globalTypes.d.luau"
     checks["Catalog"] = KIT / "catalog.db"
     registered = shutil.which("codex") and str(MCP) in output("codex", "mcp", "list")
@@ -214,7 +286,7 @@ def doctor():
         "MCP registration (live connection not tested)",
     )
     for name in ("rojo", "selene", "stylua", "luau-lsp"):
-        checks[name] = KIT / "bin" / name
+        checks[name] = binary(name)
     for name, path in checks.items():
         print("OK" if path.is_file() else "MISSING", name, path)
     table = routes()
@@ -229,7 +301,25 @@ def doctor():
         "missing",
         *missing,
     )
-    if missing or not registered or not all(p.is_file() for p in checks.values()):
+    if not MCP.is_file():
+        print(
+            "Studio unavailable. Set ROBLOXSET_MCP to its MCP launcher. Linux can use check, serve and the catalogue."
+        )
+    if not registered:
+        print(
+            "Install Codex CLI and run install to register Studio, or use the standalone CLI."
+        )
+    if not checks["Assets"].is_file():
+        print("Run install without --lite to download the library.")
+    if (
+        missing
+        or (not registered and sys.platform != "linux")
+        or not all(
+            p.is_file()
+            for name, p in checks.items()
+            if not (sys.platform == "linux" and name == "StudioMCP")
+        )
+    ):
         sys.exit(1)
 
 
@@ -259,7 +349,7 @@ def scaffold():
         path = Path("src") / side
         path.mkdir(parents=True)
         (path / ".gitkeep").touch()
-        node = {"Game" + side.title(): {"$path": str(path)}}
+        node = {"Game" + side.title(): {"$path": path.as_posix()}}
         if side == "client":
             node = {"StarterPlayerScripts": node}
         tree[service] = node
@@ -295,7 +385,11 @@ def attach(dest):
             == 0
         ):
             raise SystemExit("Choose repository root")
-        source = output("git", "-C", ROOT, "remote", "get-url", "origin") if "origin" in output("git", "-C", ROOT, "remote").split() else ROOT
+        source = (
+            output("git", "-C", ROOT, "remote", "get-url", "origin")
+            if "origin" in output("git", "-C", ROOT, "remote").split()
+            else ROOT
+        )
         head = output("git", "ls-remote", "--exit-code", source, "HEAD").split()[0]
         fmt = {40: "sha1", 64: "sha256"}[len(head)]
         run("git", "init", "-q", "--object-format=" + fmt)
@@ -346,14 +440,18 @@ def attach(dest):
         raise SystemExit("Wrong submodule")
     skill = Path(".agents/skills/roblox-director")
     target = skill / "SKILL.md"
-    content = (MODULE / "director.md").read_text()
-    if target.is_symlink() or (target.exists() and target.read_text() != content):
+    content = (MODULE / "director.md").read_text(encoding="utf-8")
+    if target.is_symlink() or (
+        target.exists() and target.read_text(encoding="utf-8") != content
+    ):
         raise SystemExit(f"Existing skill conflicts: {target}")
     skill.mkdir(parents=True, exist_ok=True)
-    target.write_text(content)
+    target.write_text(content, encoding="utf-8")
     agents = Path("AGENTS.md")
-    if not agents.exists() or "tools/robloxset/ROUTER.md" not in agents.read_text():
-        with agents.open("a") as out:
+    if not agents.exists() or "tools/robloxset/ROUTER.md" not in agents.read_text(
+        encoding="utf-8"
+    ):
+        with agents.open("a", encoding="utf-8") as out:
             out.write(
                 "\n## Roblox\nДля Roblox прочитай tools/robloxset/ROUTER.md. Если файл отсутствует, инициализируй подмодуль tools/robloxset.\n"
             )
@@ -361,20 +459,41 @@ def attach(dest):
     memory.parent.mkdir(parents=True, exist_ok=True)
     if not memory.exists() and not memory.is_symlink():
         memory.write_text(
-            "# Состояние игры\n\n## Проверено\n\n## Открытые вопросы\n\n## Следующий шаг\n"
+            "# Состояние игры\n\n## Проверено\n\n## Открытые вопросы\n\n## Следующий шаг\n",
+            encoding="utf-8",
         )
     scaffold()
     run("git", "status", "--short")
 
 
 def main():
+    if sys.version_info < (3, 11):
+        raise SystemExit("Install Python 3.11+")
+    if (
+        sys.argv[1:2]
+        and sys.argv[1] in ("import", "place", "assets", "gallery")
+        and "--help" not in sys.argv
+        and "-h" not in sys.argv
+    ):
+        if not (ASSETS / "INDEX.md").exists():
+            install()
+    if sys.argv[1:2] == ["import"]:
+        import library
+
+        return library.main(sys.argv[2:], ASSETS, SHA, MCP, png_module)
     if sys.argv[1:2] == ["place"]:
         import placement
+
         return placement.main(sys.argv[2:], ASSETS, SHA, MCP)
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(
+        description="Robloxset • Codex + Roblox Studio",
+        epilog="Start: python robloxset init MyGame | Search: assets tree | Studio: place --help or import --help | Diagnose: doctor",
+    )
     parser.add_argument(
         "command",
         choices=[
+            "place",
+            "import",
             "init",
             "install",
             "update",
@@ -394,6 +513,9 @@ def main():
         action="store_true",
         help="skip global MCP and Studio plugin setup",
     )
+    if len(sys.argv) == 1:
+        parser.print_help()
+        return
     a = parser.parse_args()
     cmd = a.command
     if cmd in ("install", "init"):
@@ -404,6 +526,9 @@ def main():
             configure()
         if cmd == "init":
             attach(Path(a.args[0]).resolve())
+            print(
+                "Next: open this folder in Codex. Run python tools/robloxset/robloxset doctor, then serve. Connect Rojo in Studio."
+            )
     elif cmd == "update":
         if output("git", "-C", MODULE, "status", "--porcelain"):
             raise SystemExit("Dirty submodule")
@@ -421,7 +546,7 @@ def main():
             )
         else:
             run("git", "submodule", "update", "--remote", "--", MODULE)
-        run(MODULE / "robloxset", "install", *sys.argv[2:])
+        run(sys.executable, MODULE / "robloxset", "install", *sys.argv[2:])
         run("git", "diff", "--submodule", "--", MODULE)
     elif cmd == "doctor":
         doctor()
@@ -434,7 +559,7 @@ def main():
     elif cmd == "assets":
         search(a.args)
     elif cmd == "serve":
-        run(KIT / "bin/rojo", "serve", *a.args)
+        run(binary("rojo"), "serve", *a.args)
     elif cmd == "check":
         with tempfile.TemporaryDirectory() as tmp:
             if not any(
@@ -442,10 +567,10 @@ def main():
                 for p in Path("src").rglob("*")
             ):
                 print("No Luau files in src. Checking Rojo build only.")
-                run(KIT / "bin/rojo", "build", "-o", tmp + "/game.rbxlx")
+                run(binary("rojo"), "build", "-o", tmp + "/game.rbxlx")
                 return
             source_map = tmp + "/map.json"
-            run(KIT / "bin/rojo", "sourcemap", "--output", source_map)
+            run(binary("rojo"), "sourcemap", "--output", source_map)
             commands = [
                 [
                     "luau-lsp",
@@ -460,11 +585,13 @@ def main():
                 ["rojo", "build", "-o", tmp + "/game.rbxlx"],
             ]
             codes = [
-                subprocess.call([KIT / "bin" / name, *params])
-                for name, *params in commands
+                subprocess.call([binary(name), *params]) for name, *params in commands
             ]
             sys.exit(int(any(codes)))
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as err:
+        sys.exit(f"Robloxset: {err}. Check install, doctor and Studio connection.")

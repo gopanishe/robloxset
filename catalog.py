@@ -4,11 +4,12 @@ import csv
 import html
 import json
 import sqlite3
+from contextlib import closing
 
 
 def index(folder, version):
     db = folder.parent / "catalog.db"
-    with sqlite3.connect(db) as conn:
+    with closing(sqlite3.connect(db)) as conn, conn:
         conn.execute("CREATE TABLE IF NOT EXISTS metadata (version TEXT)")
         if conn.execute(
             "SELECT 1 FROM metadata WHERE version=?", (version,)
@@ -52,7 +53,7 @@ def query(db, words, limit):
     sql = "SELECT category,label,data FROM resources WHERE " + (
         " AND ".join(conditions) or "1"
     )
-    with sqlite3.connect(db) as conn:
+    with closing(sqlite3.connect(db)) as conn, conn:
         for category, label, data in conn.execute(
             sql + " ORDER BY category,label LIMIT ?",
             [w.casefold() for w in words] + [limit],
@@ -63,7 +64,7 @@ def query(db, words, limit):
 def gallery(folder, db):
     path = folder.parent / "gallery.html"
     esc = html.escape
-    with path.open("w") as out:
+    with path.open("w", encoding="utf-8") as out:
         out.write("""<!doctype html><meta charset=utf-8><title>Robloxset · Local library</title>
 <style>body{background:#101820;color:#eef;font:15px system-ui;margin:3vw}
 header{position:sticky;top:0;background:#101820;padding:14px 0}input{padding:12px;width:55%;border:0;border-radius:8px}

@@ -1,0 +1,145 @@
+local encoding = game:GetService("EncodingService")
+local function decode(s)
+	return encoding:Base64Decode(buffer.fromstring(s))
+end
+local cfg = game:GetService("HttpService"):JSONDecode(buffer.tostring(decode(payload)))
+local key = "Robloxset_" .. cfg.kind .. "_" .. cfg.slot
+local function owned(parent, name)
+	local obj = parent:FindFirstChild(name)
+	assert(not obj or obj:GetAttribute("RobloxsetImport") == key, "Name in use: " .. name)
+	return obj
+end
+local function put(obj, parent, name)
+	local old = owned(parent, name)
+	obj.Name = name
+	obj:SetAttribute("RobloxsetImport", key)
+	obj:SetAttribute("LibraryAsset", cfg.label)
+	if old then
+		old:Destroy()
+	end
+	obj.Parent = parent
+end
+local function content(id)
+	local size = Vector2.new(cfg.size, cfg.size)
+	local img = assert(game:GetService("AssetService"):CreateEditableImage({ Size = size }), "Image budget exhausted")
+	img:WritePixelsBuffer(Vector2.zero, size, decode(cfg.maps[id]))
+	return Content.fromObject(img)
+end
+local result = { name = key }
+if cfg.kind == "animation" then
+	local nodes = {}
+	local enums = {
+		Priority = Enum.AnimationPriority,
+		EasingStyle = Enum.PoseEasingStyle,
+		EasingDirection = Enum.PoseEasingDirection,
+	}
+	for index, item in cfg.nodes do
+		local obj = Instance.new(item[1])
+		for k, v in item[3] do
+			if k == "CFrame" then
+				v = CFrame.new(table.unpack(v))
+			elseif enums[k] then
+				v = assert(enums[k]:FromValue(v))
+			end
+			obj[k] = v
+		end
+		if index > 1 then
+			obj.Parent = nodes[item[2]]
+		end
+		nodes[index] = obj
+	end
+	local sequence = nodes[1]
+	result.frames = #sequence:GetKeyframes()
+	result.localId = game:GetService("KeyframeSequenceProvider"):RegisterKeyframeSequence(sequence)
+	put(sequence, game:GetService("ReplicatedStorage"), key)
+	if cfg.play then
+		local char = assert(game.Players.LocalPlayer.Character, "Character not ready")
+		local animator = assert(char:FindFirstChildWhichIsA("Animator", true), "Animator not ready")
+		for _, track in animator:GetPlayingAnimationTracks() do
+			if track.Name == key then
+				track:Stop()
+			end
+		end
+		local animation = Instance.new("Animation")
+		animation.Name = key
+		animation.AnimationId = result.localId
+		local track = animator:LoadAnimation(animation)
+		track.Name = key
+		track:Play()
+		task.wait(0.12)
+		result.playing = track.IsPlaying
+		result.duration = track.Length
+	end
+elseif cfg.kind == "sky" then
+	local lighting = game:GetService("Lighting")
+	for _, sky in lighting:GetChildren() do
+		assert(
+			not sky:IsA("Sky") or sky:GetAttribute("RobloxsetImport") == key,
+			"Existing Sky: keep it or move it first"
+		)
+	end
+	local sky = Instance.new("Sky")
+	for face in cfg.maps do
+		sky["Skybox" .. face .. "Content"] = content(face)
+	end
+	for _, prop in { "StarCount", "CelestialBodiesShown", "SunAngularSize", "MoonAngularSize" } do
+		if cfg.sky[prop] ~= nil then
+			sky[prop] = cfg.sky[prop]
+		end
+	end
+	if cfg.sky.SkyboxOrientation then
+		sky.SkyboxOrientation = Vector3.new(table.unpack(cfg.sky.SkyboxOrientation))
+	end
+	put(sky, lighting, key)
+	result.faces = 6
+elseif cfg.kind == "material" then
+	local variant = Instance.new("MaterialVariant")
+	variant.BaseMaterial = Enum.Material[cfg.base]
+	variant.StudsPerTile = cfg.tile
+	for map in cfg.maps do
+		variant[map .. "MapContent"] = content(map)
+	end
+	owned(workspace, key)
+	put(variant, game:GetService("MaterialService"), key)
+	local part = Instance.new("Part")
+	part.Size = Vector3.new(6, 1, 6)
+	part.Anchored = true
+	part.Position = Vector3.new(table.unpack(cfg.at))
+	part.Material = variant.BaseMaterial
+	part.MaterialVariant = key
+	put(part, workspace, key)
+	result.maps = 4
+else
+	local anchor = Instance.new("Part")
+	anchor.Size = Vector3.one
+	anchor.Anchored = true
+	anchor.CanCollide = false
+	anchor.Transparency = 1
+	anchor.Position = Vector3.new(table.unpack(cfg.at))
+	result.emitters = 0
+	for id in cfg.maps do
+		local emitter = Instance.new("ParticleEmitter")
+		emitter.Name = id
+		emitter.TextureContent = content(id)
+		emitter.Color = ColorSequence.new(Color3.fromRGB(table.unpack(cfg.color)))
+		emitter.LightEmission = 0.8
+		local burst = id:find("shard") or id:find("spark")
+		emitter.Speed = burst and NumberRange.new(3, 8) or NumberRange.new(0)
+		emitter.SpreadAngle = Vector2.new(180, 180)
+		emitter.Rate = burst and 24 or 2
+		emitter.Size = NumberSequence.new(burst and 0.6 or 5)
+		emitter.Lifetime = NumberRange.new(0.5)
+		emitter.Transparency = NumberSequence.new(0, 1)
+		if id:find("4x4") then
+			emitter.FlipbookLayout = Enum.ParticleFlipbookLayout.Grid4x4
+			emitter.FlipbookMode = Enum.ParticleFlipbookMode.OneShot
+		end
+		emitter.Parent = anchor
+		result.emitters += 1
+	end
+	put(anchor, workspace, key)
+end
+if not game:GetService("RunService"):IsRunning() then
+	game:GetService("ChangeHistoryService"):SetWaypoint("Import " .. key)
+end
+return result

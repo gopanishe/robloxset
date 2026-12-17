@@ -1,4 +1,0 @@
-rojo rojo-rbx/rojo/releases/download/v7.8.0/rojo-7.8.0-macos-aarch64.zip 99beddeb342dfaa6f15651d8da4fc8c96e26662a7008be3773ffa4cacb4dfbc0
-stylua JohnnyMorganz/StyLua/releases/download/v2.7.0/stylua-macos-aarch64.zip 34490cc709eecb943296cd4604580a723d875d456a61cf7403875bfd49e486dc
-selene Kampfkarren/selene/releases/download/0.33.0/selene-0.33.0-macos.zip f320eede54718c3c64239c435aedbecf26bd76fc9841cd5fd5b77622057ac37d
-luau-lsp JohnnyMorganz/luau-lsp/releases/download/1.71.0/luau-lsp-macos.zip 612629aebc90b80d5925409d42958bacbca4921879ed01474308af1324dea726

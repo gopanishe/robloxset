@@ -1,5 +1,6 @@
 """Model placement through the user's local Studio MCP connection."""
 
+from contextlib import closing
 import argparse, base64, hashlib, json, math, re, sqlite3, struct, subprocess, time
 from pathlib import Path
 import catalog
@@ -47,7 +48,15 @@ def geometry(path):
 class Studio:
     def __init__(self, exe):
         self.p = subprocess.Popen(
-            [exe], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
+            (
+                ["cmd.exe", "/d", "/c", str(exe)]
+                if Path(exe).suffix.lower() == ".bat"
+                else [exe]
+            ),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
         )
         self.seq = 0
         self.id = None
@@ -94,7 +103,11 @@ class Studio:
         self.rpc("tools/list", {})
         for _ in range(10):
             sessions = self.tool("list_roblox_studios")["studios"]
-            found = [s for s in sessions if target in (s.get("id"), s.get("file"))]
+            found = (
+                [s for s in sessions if target in (s.get("id"), s.get("file"))]
+                if target
+                else sessions
+            )
             if found:
                 break
             time.sleep(1)
@@ -200,7 +213,10 @@ def upload(studio, db, path, owner):
 def main(args, folder, version, exe):
     parser = argparse.ArgumentParser()
     parser.add_argument("query", nargs="+")
-    parser.add_argument("--studio", required=True)
+    parser.add_argument(
+        "--studio",
+        help="File name or Studio ID. Auto-select only for one open session.",
+    )
     parser.add_argument(
         "--at", nargs=3, type=float, required=True, metavar=("X", "Y", "Z")
     )
@@ -229,12 +245,14 @@ def main(args, folder, version, exe):
     print(path, row["tris"], "tris")
     studio = Studio(exe)
     try:
+        if a.upload and not a.studio:
+            parser.error("Choose --studio for permanent uploads")
         if a.client and a.upload:
             parser.error("Use Edit for uploads")
         studio.connect(a.studio, a.client)
         aid = None
         if a.upload:
-            with sqlite3.connect(folder.parent / "imports.db") as con:
+            with closing(sqlite3.connect(folder.parent / "imports.db")) as con, con:
                 aid = upload(studio, con, path, a.upload)
         params = dict(
             slot=a.slot,
