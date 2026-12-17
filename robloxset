@@ -476,6 +476,10 @@ def main():
     ):
         if not (ASSETS / "INDEX.md").exists():
             install()
+    if sys.argv[1:2] == ["brief"]:
+        import brief
+
+        return brief.main(sys.argv[2:], ROOT, KIT, VAULT, routes())
     if sys.argv[1:2] == ["skills"]:
         routed = {f for _, refs, _, _ in routes().values() for f in refs}
         for f in sorted((ROOT / "skills").glob("*/*/SKILL.md")):
@@ -498,6 +502,7 @@ def main():
         "command",
         choices=[
             "place",
+            "brief",
             "skills",
             "import",
             "init",
