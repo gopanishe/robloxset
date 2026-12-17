@@ -120,6 +120,13 @@ class Studio:
 
 
 def upload(studio, db, path, owner):
+    asset_type, mime = {
+        ".glb": ("Model", "model/gltf-binary"),
+        ".png": ("Image", "image/png"),
+        ".rbxmx": ("Animation", "model/x-rbxm"),
+    }[path.suffix.lower()]
+    if path.stat().st_size > 20_000_000:
+        raise ValueError(f"File too large: {path.name}")
     ctx = studio.lua(
         'return {user=game:GetService("StudioService"):GetUserId(), creator=game.CreatorId, universe=game.GameId, group=game.CreatorType==Enum.CreatorType.Group}'
     )
@@ -167,9 +174,9 @@ def upload(studio, db, path, owner):
         ):
             raise RuntimeError(f"Approve {path.parent} in Studio upload directories")
         payload = dict(
-            assetType="Model",
+            assetType=asset_type,
             displayName=path.stem,
-            description="Private game prop",
+            description="Private game resource",
             creationContext={"creator": {kind: str(ctx["creator"])}},
         )
         db.execute("INSERT INTO imports VALUES (?,NULL,NULL)", (key,))
@@ -178,9 +185,11 @@ def upload(studio, db, path, owner):
             "assets",
             body=json.dumps({"request": payload}),
             bodyEncoding="multipart",
-            files=[dict(name="fileContent", path=str(path))],
+            files=[dict(name="fileContent", path=str(path), contentType=mime)],
         )
-        op = str(result["operationId"])
+        op = str(result.get("operationId") or result.get("path", "").split("/")[-1])
+        if not re.fullmatch(r"[a-zA-Z0-9_-]+", op):
+            raise RuntimeError("Missing operation ID")
         db.execute("UPDATE imports SET op=? WHERE key=?", (op, key))
         db.commit()
     else:
@@ -198,9 +207,9 @@ def upload(studio, db, path, owner):
         raise RuntimeError("Pending operation " + op)
     asset = result["response"]
     aid = str(asset["assetId"])
-    if not aid.isdecimal():
+    if not aid.isdecimal() or int(aid) < 1:
         raise ValueError("Invalid asset id")
-    print("Roblox Asset ID", aid)
+    print(path.name, "Roblox Asset ID", aid)
     if asset.get("moderationResult", {}).get("moderationState") != "Approved":
         asset = cloud("assets/" + aid)
         if asset.get("moderationResult", {}).get("moderationState") != "Approved":
@@ -223,9 +232,14 @@ def main(args, folder, version, exe):
     parser.add_argument("--yaw", type=float, default=0)
     parser.add_argument("--slot", required=True)
     parser.add_argument("--budget", type=int, default=20000)
+    parser.add_argument(
+        "--save", action="store_true", help="Save the entire open place after upload"
+    )
     parser.add_argument("--client", action="store_true")
     parser.add_argument("--upload", metavar="userId:ID|groupId:ID")
     a = parser.parse_args(args)
+    if a.save and not a.upload:
+        parser.error("--save requires --upload")
     if not re.fullmatch("[A-Za-z0-9_-]{1,60}", a.slot) or not all(
         math.isfinite(x) for x in [*a.at, a.yaw]
     ):
@@ -276,5 +290,7 @@ def main(args, folder, version, exe):
         print(result)
         if aid:
             print("Placed Asset ID", aid)
+            if a.save:
+                print(studio.tool("save_place"))
     finally:
         studio.p.terminate()

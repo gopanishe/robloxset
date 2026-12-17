@@ -4,9 +4,17 @@ local function decode(s)
 end
 local cfg = game:GetService("HttpService"):JSONDecode(buffer.tostring(decode(payload)))
 local key = "Robloxset_" .. cfg.kind .. "_" .. cfg.slot
+local manifest = cfg.ids and game:GetService("HttpService"):JSONEncode(cfg.ids)
 local function owned(parent, name)
 	local obj = parent:FindFirstChild(name)
 	assert(not obj or obj:GetAttribute("RobloxsetImport") == key, "Name in use: " .. name)
+	if obj and obj:GetAttribute("AssetIds") then
+		assert(cfg.ids, "Cannot replace permanent asset with preview")
+		local old = game:GetService("HttpService"):JSONDecode(obj:GetAttribute("AssetIds"))
+		for k, v in old do
+			assert(cfg.ids[k] == v, "Choose a new slot for another permanent asset")
+		end
+	end
 	return obj
 end
 local function put(obj, parent, name)
@@ -14,19 +22,34 @@ local function put(obj, parent, name)
 	obj.Name = name
 	obj:SetAttribute("RobloxsetImport", key)
 	obj:SetAttribute("LibraryAsset", cfg.label)
+	obj:SetAttribute("AssetIds", manifest)
+	obj:SetAttribute("PreviewOnly", not cfg.ids)
 	if old then
 		old:Destroy()
 	end
 	obj.Parent = parent
 end
+local function uri(id)
+	local value = assert(cfg.ids[id])
+	assert(value:match("^[1-9]%d*$"))
+	return "rbxassetid://" .. value
+end
 local function content(id)
+	if cfg.ids then
+		return Content.fromUri(uri(id))
+	end
 	local size = Vector2.new(cfg.size, cfg.size)
 	local img = assert(game:GetService("AssetService"):CreateEditableImage({ Size = size }), "Image budget exhausted")
 	img:WritePixelsBuffer(Vector2.zero, size, decode(cfg.maps[id]))
 	return Content.fromObject(img)
 end
 local result = { name = key }
-if cfg.kind == "animation" then
+if cfg.kind == "animation" and cfg.ids then
+	local clip = Instance.new("Animation")
+	clip.AnimationId = uri("Animation")
+	put(clip, game:GetService("ReplicatedStorage"), key)
+	result.animationId = clip.AnimationId
+elseif cfg.kind == "animation" then
 	local nodes = {}
 	local enums = {
 		Priority = Enum.AnimationPriority,

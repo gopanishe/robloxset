@@ -39,7 +39,7 @@ python3 tools/robloxset/robloxset doctor
 
 ### Что произойдёт при установке
 
-1. Установщик скачает закреплённые версии AshExplained и LihFolk, Rojo, StyLua, Selene, Luau LSP, определения Roblox и модуль PyPNG. Отдельно устанавливать пакеты через pip не нужно.
+1. Все [62 навыка](skills/README.md) уже в репозитории. Установщик скачает базу Obsidian LihFolk, Rojo, StyLua, Selene, Luau LSP, определения Roblox и модуль PyPNG. Отдельно устанавливать пакеты через pip не нужно.
 2. Загрузит архив LihFolk v2.5.0 размером 1,4 ГБ, проверит SHA-256 и создаст локальный индекс SQLite. Оставь около 4 ГБ свободного места. Общая папка — `RobloxStudioKit` в домашнем каталоге. Для другого диска заранее задай `ROBLOXSET_HOME` и используй его во всех сессиях.
 3. При наличии Studio и Codex CLI зарегистрирует MCP и поставит плагин Rojo, если они отсутствуют. Можно пропустить настройку флагом `--no-studio`. Флаг `--lite` откладывает загрузку ассетов до первой команды каталога или импорта.
 4. Создаст или подключит репозиторий игры, добавит `tools/robloxset`, инструкции в `AGENTS.md`, навык `roblox-director` и память `docs/roblox/CURRENT_STATE.md`. В пустой игре создаст карту Rojo и `src/client`, `src/server`, `src/shared`. Существующие карты не мигрируют автоматически.
@@ -87,9 +87,35 @@ python3 tools/robloxset/robloxset import animation SwordHeavy --client --play
 
 Поиск принимает английские теги или точное имя. Повторный запуск с тем же `--slot` заменяет свой образец. Для нескольких копий используй разные слоты. У изображений размер превью по умолчанию 128×128, варианты `--size 64` и `--size 256`. Для материалов и эффектов `--at X Y Z` задаёт центр в studs.
 
-### Постоянные модели · экспериментально
+### Как сохранить ресурсы после закрытия Studio
 
-Только для опубликованной игры и при явном согласии владельца. Разреши в Studio MCP `asset:read`, `asset:write` и каталог Models. Для `place` укажи `--studio` и `--upload userId:ЧИСЛО` или `--upload groupId:ЧИСЛО`. Это создаёт постоянный приватный ассет. Не включай распространение. Локальная imports.db хранит операции и одобренные ID по владельцу и хешу. После модерации повтори команду. При неопределённом результате проверь Creator Dashboard. Облачный режим проверялся только на имитации API. Для четырёх остальных категорий доступен локальный импорт.
+Режим постоянной загрузки экспериментальный. Он требует опубликованной тестовой игры, прав владельца, разрешений Studio MCP `asset:read` и `asset:write` и одобренных каталогов с исходниками. Укажи каталог нужной категории в настройках загрузки Studio. Используй только собственные ресурсы или материалы с подходящей лицензией. Не включай распространение.
+
+**Эти команды создают постоянные ресурсы в Roblox.** Используй их только для нужных объектов. Подставь ID сессии из list_roblox_studios вместо STUDIO_ID и действительный ID владельца вместо USER_ID. Для группы замени userId:USER_ID на groupId:GROUP_ID. Нужен режим Edit.
+
+```bash
+python3 tools/robloxset/robloxset place PineTree_03 --slot pine --at -4 0 1 --studio STUDIO_ID --upload userId:USER_ID
+python3 tools/robloxset/robloxset import material bark_cedar_003 --studio STUDIO_ID --upload userId:USER_ID
+python3 tools/robloxset/robloxset import sky clear_day_azure_000 --studio STUDIO_ID --upload userId:USER_ID
+python3 tools/robloxset/robloxset import animation SwordHeavy --studio STUDIO_ID --upload userId:USER_ID
+python3 tools/robloxset/robloxset import vfx IceBall --studio STUDIO_ID --upload userId:USER_ID
+```
+
+[Roblox Assets API](https://create.roblox.com/docs/cloud/guides/usage-assets) выдаёт ID загруженным файлам. Составные ресурсы собираются в Studio.
+
+| Ресурс | Что записывается |
+|---|---|
+| Модель | Один Model ID в AssetId, модель в Workspace |
+| Материал | Четыре Image ID для PBR-карт MaterialVariant |
+| Небо | Шесть Image ID для граней Sky |
+| Анимация | Один Animation ID в Animation.AnimationId, объект в ReplicatedStorage |
+| VFX | Два или три Image ID в текстурах эмиттеров в зависимости от эффекта |
+
+У четырёх последних категорий атрибут AssetIds хранит соответствие названий и ID. После вставки проверь сцену и **сохрани её в Studio**. Можно добавить `--save` к команде загрузки для сохранения всего текущего place, включая другие изменения. Сохранение не заменяет публикацию версии игры. После повторного открытия проверь URI и отображение контента на клиенте.
+
+Файл imports.db в общей папке хранит состояние операции по владельцу и SHA-256 исходника. Если модерация ещё идёт, повтори команду позже. Одобренные файлы используются повторно. При неопределённом ответе проверь Creator Dashboard до следующей попытки. Частичная загрузка может оставить активные ресурсы даже при ошибке сборки сцены. Превью не заменит постоянный объект в том же слоте.
+
+Проверка выполнена без реальных загрузок. В отдельном локальном place после повторного открытия сверены 14 ссылок с тестовыми ID. Доставка файлов, модерация и права реальных ID требуют отдельной облачной проверки.
 
 <a id="commands"></a>
 ## Команды
@@ -99,6 +125,7 @@ python3 tools/robloxset/robloxset import animation SwordHeavy --client --play
 | Команда | Для чего |
 |---|---|
 | `doctor` | Проверить файлы, инструменты, ссылки и регистрацию MCP. Проверка не открывает Studio |
+| `skills` или `skills ui` | Все исходники или поиск по имени, включая резервные |
 | `guide` или `guide world assets visual` | Показать 27 направлений или нужные связи между ними |
 | `vault "DataStore session locking"` | Найти рекомендации в Obsidian Vault |
 | `gallery` | Создать gallery.html в общей папке и вывести путь |

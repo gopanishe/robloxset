@@ -55,3 +55,21 @@ class ResourceTests(unittest.TestCase):
                     else:
                         self.assertTrue(data["maps"])
         self.assertEqual(counts, dict(animation=9, material=204, sky=48, vfx=3))
+
+
+class IntegrationTests(unittest.TestCase):
+    def test_vendored_sources(self):
+        files = set((ROOT / "skills").glob("*/*/SKILL.md"))
+        routed = [f for _, refs, _, _ in cli["routes"]().values() for f in refs]
+        self.assertEqual(len(files), 62)
+        self.assertEqual(len(routed), 50)
+        self.assertEqual(len(set(routed)), 50)
+        self.assertTrue(set(routed) <= files)
+
+    def test_image_roles(self):
+        data = {"maps": {"Back": "SkyBk", "Up": "SkyUp"}}
+        with patch.object(library, "upload", side_effect=["123", "456"]):
+            library.permanent(
+                data, {"SkyBk": "a", "SkyUp": "b"}, None, None, "userId:1"
+            )
+        self.assertEqual(data["ids"], {"Back": "123", "Up": "456"})

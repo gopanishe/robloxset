@@ -3,7 +3,9 @@
 import argparse, base64, json, math, re, xml.etree.ElementTree as ET
 from pathlib import Path
 import catalog
-from placement import Studio
+from placement import Studio, upload
+import sqlite3
+from contextlib import closing
 
 KINDS = {
     "material": "Materials",
@@ -66,7 +68,15 @@ def animation(path):
     return nodes
 
 
-def prepare(kind, row, folder, size):
+def prepare(kind, row, folder, size, files=None):
+    def texture(path, size):
+        if files is None:
+            return image(path, size)
+        if not path.resolve().is_relative_to(folder / KINDS[kind]):
+            raise ValueError(path)
+        files[path.stem] = path
+        return path.stem
+
     def safe(relative):
         p = (folder / relative).resolve()
         if not p.is_relative_to(folder / KINDS[kind]):
@@ -74,23 +84,27 @@ def prepare(kind, row, folder, size):
         return p
 
     if kind == "animation":
-        return dict(nodes=animation(safe(row["rbxmx"])))
+        path = safe(row["rbxmx"])
+        if files is not None:
+            files["Animation"] = path
+            return {}
+        return dict(nodes=animation(path))
     if kind == "vfx":
         names, color = EFFECTS[row["preset"]]
         return dict(
             color=color,
-            maps={n: image(safe("VFX/Textures/" + n + ".png"), size) for n in names},
+            maps={n: texture(safe("VFX/Textures/" + n + ".png"), size) for n in names},
         )
     root = safe(row["path"])
     if kind == "material":
-        settings = json.loads((root / "meta.json").read_text(encoding="utf-8"))["roblox"][
-            "MaterialVariant"
-        ]
+        settings = json.loads((root / "meta.json").read_text(encoding="utf-8"))[
+            "roblox"
+        ]["MaterialVariant"]
         return dict(
             base=settings["BaseMaterial"],
             tile=settings["StudsPerTile"],
             maps={
-                n: image(root / (n + ".png"), size)
+                n: texture(root / (n + ".png"), size)
                 for n in ["Color", "Normal", "Metalness", "Roughness"]
             },
         )
@@ -98,7 +112,7 @@ def prepare(kind, row, folder, size):
     return dict(
         sky=sky,
         maps={
-            key: image(root / ("Sky" + v + ".png"), size)
+            key: texture(root / ("Sky" + v + ".png"), size)
             for key, v in zip(
                 ["Back", "Down", "Front", "Left", "Right", "Up"],
                 ["Bk", "Dn", "Ft", "Lf", "Rt", "Up"],
@@ -107,9 +121,20 @@ def prepare(kind, row, folder, size):
     )
 
 
+def permanent(data, files, studio, db, owner):
+    ids = {key: upload(studio, db, path, owner) for key, path in files.items()}
+    if "maps" in data:
+        ids = {key: ids[value] for key, value in data["maps"].items()}
+    if not ids or not all(re.fullmatch("[1-9][0-9]*", v) for v in ids.values()):
+        raise ValueError("Invalid asset IDs")
+    data["ids"] = ids
+    print("Asset IDs:", json.dumps(ids))
+
+
 def main(args, folder, version, exe, png_module):
     p = argparse.ArgumentParser(
-        prog="robloxset import", description="Local Studio preview. No cloud uploads."
+        prog="robloxset import",
+        description="Preview locally or upload private assets to the open published experience.",
     )
     p.add_argument("kind", choices=KINDS)
     p.add_argument("query", nargs="+", help="English tags or exact catalogue name")
@@ -119,9 +144,21 @@ def main(args, folder, version, exe, png_module):
     p.add_argument(
         "--play", action="store_true", help="Play animation on the local test character"
     )
+    p.add_argument(
+        "--upload",
+        metavar="userId:ID|groupId:ID",
+        help="Create permanent private Roblox assets in Edit",
+    )
+    p.add_argument(
+        "--save", action="store_true", help="Save the entire open place after upload"
+    )
     p.add_argument("--client", action="store_true", help="Apply to running test client")
     p.add_argument("--size", type=int, choices=[64, 128, 256], default=128)
     a = p.parse_args(args)
+    if a.upload and (not a.studio or a.client):
+        p.error("--upload requires explicit --studio in Edit mode")
+    if a.save and not a.upload:
+        p.error("--save requires --upload")
     if a.play and (a.kind != "animation" or not a.client):
         p.error("--play requires animation --client")
     if not all(map(math.isfinite, a.at)):
@@ -145,20 +182,26 @@ def main(args, folder, version, exe, png_module):
     slot = a.slot or ("sky" if a.kind == "sky" else label)
     if not re.fullmatch("[a-zA-Z0-9_-]{1,60}", slot):
         p.error("Invalid slot")
-    if a.kind != "animation":
+    if not a.upload and a.kind != "animation":
         png_module()
     print("Selected", label, flush=True)
-    data = prepare(a.kind, row, folder, a.size)
+    files = {} if a.upload else None
+    data = prepare(a.kind, row, folder, a.size, files)
     data.update(play=a.play, kind=a.kind, slot=slot, label=label, size=a.size, at=a.at)
     code = Path(__file__).with_suffix(".luau").read_text(encoding="utf-8")
-    payload = json.dumps(data, allow_nan=False, separators=(",", ":"))
-    encoded = base64.b64encode(payload.encode()).decode()
     s = Studio(exe)
     try:
         s.connect(a.studio, a.client)
+        if a.upload:
+            with closing(sqlite3.connect(folder.parent / "imports.db")) as db:
+                permanent(data, files, s, db, a.upload)
+        payload = json.dumps(data, allow_nan=False, separators=(",", ":"))
+        encoded = base64.b64encode(payload.encode()).decode()
         result = s.lua('local payload="' + encoded + '"\n' + code)
         if not isinstance(result, dict) or not result.get("name"):
             raise RuntimeError(str(result)[:320])
         print(result)
+        if a.save:
+            print(s.tool("save_place"))
     finally:
         s.p.terminate()

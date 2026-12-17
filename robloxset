@@ -77,7 +77,6 @@ def png_module():
 
 
 PACKS = {
-    "ash": ("AshExplained/roblox-skills", "a3a7b940f0899d4a69c1a7df625996bdfc917388"),
     "lih": ("lihfolk-cy/v2-vault", "666ae79627d888d11d96f8fd0c2925c35eb51c4f"),
 }
 SHA = "63a924b9fc03fbd3eb87c6c9183db31537f9ae1c6d43b602a48930d7bdedb3af"
@@ -214,9 +213,9 @@ def routes():
         files = []
         for ref in refs.split():
             folder = (
-                KIT / "lih/skills" / ref[1:]
+                ROOT / "skills/lihfolk" / ref[1:]
                 if ref.startswith("+")
-                else KIT / "ash" / ("roblox-" + ref)
+                else ROOT / "skills/ash" / ("roblox-" + ref)
             )
             if ref in seen or key in table:
                 raise SystemExit("Duplicate route or reference: " + ref)
@@ -477,6 +476,12 @@ def main():
     ):
         if not (ASSETS / "INDEX.md").exists():
             install()
+    if sys.argv[1:2] == ["skills"]:
+        routed = {f for _, refs, _, _ in routes().values() for f in refs}
+        for f in sorted((ROOT / "skills").glob("*/*/SKILL.md")):
+            if all(word.lower() in f.parent.name.lower() for word in sys.argv[2:]):
+                print("route" if f in routed else "reference", f)
+        return
     if sys.argv[1:2] == ["import"]:
         import library
 
@@ -493,6 +498,7 @@ def main():
         "command",
         choices=[
             "place",
+            "skills",
             "import",
             "init",
             "install",

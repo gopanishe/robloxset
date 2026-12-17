@@ -59,3 +59,28 @@ class UploadTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "uncertain"):
             self.send()
         self.assertEqual(self.studio.tool.call_count, 3)
+
+    def test_asset_formats(self):
+        import json
+
+        for num, (suffix, kind, mime) in enumerate(
+            [
+                (".glb", "Model", "model/gltf-binary"),
+                (".png", "Image", "image/png"),
+                (".rbxmx", "Animation", "model/x-rbxm"),
+            ]
+        ):
+            self.file = self.file.with_suffix(suffix)
+            self.file.write_bytes(suffix.encode())
+            approved = dict(
+                assetId=str(55 + num), moderationResult=dict(moderationState="Approved")
+            )
+            self.studio.tool.side_effect = [
+                self.perms,
+                dict(path="operations/abc"),
+                dict(done=True, response=approved),
+            ]
+            self.assertEqual(self.send(), str(55 + num))
+            post = self.studio.tool.call_args_list[-2].kwargs
+            self.assertEqual(json.loads(post["body"])["request"]["assetType"], kind)
+            self.assertEqual(post["files"][0]["contentType"], mime)
