@@ -148,6 +148,8 @@ def main(args, sources, kit, vault, routes):
     added = [key for key in topics if key not in (a.topic or [])]
     if added:
         print("Автоматически добавлены:", workflow.tags(" ".join(added)))
+    if "assets" in topics:
+        print(WORK["assets"])
     if "world" in topics:
         extra = "egg nest" if re.search("egg|яйц", task, re.I) else ""
         print("R = robloxset. R map start Zone → R map shortlist Zone tree fence rock", extra)

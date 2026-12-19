@@ -17,6 +17,14 @@ class WorkflowTests(unittest.TestCase):
         for _, _, keys in w.PHASES:
             self.assertTrue(set(keys.split()) <= set(routes))
 
+    def test_original_mesh_guidance(self):
+        for file in ("AGENTS.md", "ROUTER.md", "skills/rs-assets/SKILL.md", "skills/rs-world/SKILL.md"):
+            self.assertIn("WedgePart", Path(file).read_text(encoding="utf-8"))
+        self.assertIn("WedgePart", w.SKILLS["assets"][3])
+        self.assertIn("точную ошибку", w.hint("place", failed=True)[0])
+        self.assertIn("временное превью", w.hint("place", ["--export", "scene.lua"])[0])
+        self.assertNotIn("временное превью", w.hint("place", ["--export", "scene.lua", "--ids", "ids.json"])[0])
+
     def test_progress(self):
         with tempfile.TemporaryDirectory() as d:
             f = Path(d) / "ROADMAP.md"

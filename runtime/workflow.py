@@ -259,11 +259,19 @@ def board(vault, table):
 
 def hint(command, args=(), failed=False):
     if failed:
+        if command == "place":
+            return "Запиши исходный GLB и точную ошибку. Не заменяй меш примитивами.", "assets debug"
         if command in ("install", "init", "doctor", "update"):
             return "Исправь первый сбой настройки и повтори doctor.", "studio director"
         return "Разбери первую ошибку и повтори тот же сценарий.", "debug qa"
     if command in ("import", "place") and "--files" in args:
         return "Проверь владельца и журнал загрузок через receipt.", "assets"
+    if command == "place" and "--export" in args and "--ids" not in args:
+        return (
+            "Выполни Luau в Studio и проверь исходный меш и цвета. Это временное превью, "
+            "сохранение модели не подтверждено.",
+            "studio assets",
+        )
     if command in ("import", "place") and "--export" in args:
         return (
             "Передай подготовленный Luau в execute_luau и проверь результат в Studio.",
