@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import platform
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -128,10 +129,25 @@ def setup_vault():
     vaultsync.sources(KIT, rev, install=True)
 
 
+def onboarding():
+    argv = [str(sys.executable), str(ROOT / "robloxset")]
+    cli = subprocess.list2cmdline(argv) if WIN else shlex.join(argv)
+    print("Перейди в папку вне Git-репозиториев. Замени MyGame и задачу на свои.")
+    print(cli, "router")
+    print(cli, 'init "MyGame"')
+    print('cd "MyGame"')
+    print(cli, 'brief "сделай карту"')
+    print(cli, "study world art assets visual")
+    print(cli, "review", flush=True)
+
+
 def install(lite=False):
     KIT.mkdir(parents=True, exist_ok=True)
     print("Shared library:", KIT, flush=True)
     setup_vault()
+    print("Vault и навыки готовы. Прочитай маршрут и изучи материалы до сборки.", flush=True)
+    print((ROOT / "ROUTER.md").read_text(encoding="utf-8"), flush=True)
+    onboarding()
     binaries()
     if not lite:
         png_module()
@@ -422,7 +438,9 @@ def attach(dest):
     agents = Path("AGENTS.md")
     old = agents.read_text(encoding="utf-8") if agents.exists() else ""
     prompt = "Для Roblox выполни `robloxset router` и следуй инструкциям. Навыки доступны через `robloxset guide KEY`."
-    text = old.replace(
+    previous = prompt
+    prompt += ' До реализации запусти robloxset brief "задача", прочитай навыки и Vault через robloxset study KEY. Запиши решения и проверки через robloxset review plan и review check.'
+    text = old.replace(prompt, previous).replace(previous, prompt).replace(
         "Для Roblox прочитай tools/robloxset/ROUTER.md. Если файл отсутствует, инициализируй подмодуль tools/robloxset.",
         prompt,
     )
@@ -479,6 +497,12 @@ def main():
 
         maps.main(sys.argv[2:])
         return
+    if sys.argv[1:2] in (["study"], ["review"]):
+        import review
+
+        if sys.argv[1] == "study":
+            return review.study(sys.argv[2:], ROOT, VAULT, workflow.topics())
+        return review.main(sys.argv[2:])
     if sys.argv[1:2] == ["brief"]:
         import brief
 
@@ -517,12 +541,12 @@ def main():
         return placement.main(sys.argv[2:], ASSETS, SHA)
     parser = argparse.ArgumentParser(
         description="Robloxset • Codex + Roblox Studio",
-        epilog="Start: python3 robloxset install | robloxset init MyGame | Search: assets tree | Studio: place --help or import --help | Diagnose: doctor",
+        epilog="Start: python3 robloxset router | install | init MyGame | brief TASK | study KEY | review | Search: assets tree | Studio: place --help or import --help | Diagnose: doctor",
     )
     parser.add_argument(
         "command",
         choices=[
-            "router",
+            "router", "study", "review",
             "receipt",
             "place",
             "next",
@@ -551,6 +575,7 @@ def main():
     )
     parser.add_argument("--rubric", choices=RUBRICS)
     parser.add_argument("--section", help="Heading substring or ? for headings")
+    parser.add_argument("--local", action="store_true", help="skip launcher and Studio configuration")
     parser.add_argument("--lite", action="store_true", help="skip assets")
     parser.add_argument(
         "--no-studio",
@@ -570,9 +595,12 @@ def main():
         attach(Path(a.args[0] if a.args else ".").resolve())
     elif cmd == "install":
         install(a.lite)
-        register()
-        if not a.no_studio:
-            configure()
+        if not a.local:
+            register()
+            if not a.no_studio:
+                configure()
+        print("Установка завершена.", "Ассеты пропущены." if a.lite else "Каталог готов.")
+        onboarding()
     elif cmd == "update":
         if output("git", "-C", ROOT, "status", "--porcelain"):
             raise SystemExit(f"Сохрани изменения в {ROOT} перед обновлением")
@@ -634,7 +662,7 @@ if __name__ == "__main__":
         sys.exit(f"Robloxset: {err}. Check install, doctor and Studio connection.")
     finally:
         if (
-            command not in ("receipt", "serve", "next", "board", "map", "vault-refresh")
+            command not in ("study", "review", "router", "install", "receipt", "serve", "next", "board", "map", "vault-refresh")
             or failed
         ):
             workflow.show(command, sys.argv[2:], failed)

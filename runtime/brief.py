@@ -3,20 +3,21 @@
 import argparse
 import re
 
+import review
 import catalog
 import workflow
 
-# Skill order comes from Codex. Patterns only retrieve local examples.
+
 TOPICS = workflow.topics()
 WORK = {key: skill[3] for key, skill in workflow.SKILLS.items()}
 
 TAGS = {
     "pinetree": "лес(?!т)|сосн|деревь|forest|pine|trees?",
-    "boulder": "скал|камн|валун|rock|boulder",
+    "boulder": "пещер|cave|скал|камн|валун|rock|boulder",
     "lantern": "фонар|lantern",
     "chest": "сундук|chest",
     "crate": "ящик|crate",
-    "fence": "забор|fence",
+    "fence": r"забор|fence|арен[ау]|\bкарт[ау]\b|\bmap\b",
     "gem": "кристалл|руда|руды|crystal|gem",
     "coin": "монет|coin",
     "sword": "меч|sword",
@@ -38,8 +39,26 @@ def world_profiles(task):
 
 
 def choose(task, explicit=()):
-    # Codex selects the relevant skills. Preserve its order.
-    return list(dict.fromkeys(explicit or ()))
+    if explicit:
+        return list(dict.fromkeys(explicit))
+    keys = []
+    if world_profiles(task) or re.search(
+        r"\b(?:карт(?:а|у|ы|е|ой)?|плейс\w*|сцен[ауые]|пещер\w*|map|level|cave|arena|obby|steal an egg)\b", task, re.I
+    ):
+        keys.extend(["world", "art", "assets", "visual"])
+    for key, pattern in [
+        ("assets", "ассет|asset|импорт|import"),
+        ("procedural", "процедурн|procedural"),
+        ("ui", r"интерфейс|\bui\b"),
+        ("shop", "магазин|shop"),
+        ("rewards", "ежеднев|daily reward"),
+        ("rounds", "раунд|round"),
+        ("debug", "ошибк|debug|баг"),
+        ("data", "datastore|сохранени"),
+    ]:
+        if re.search(pattern, task, re.I) and key not in keys:
+            keys.append(key)
+    return keys or ["director"]
 
 
 def dependencies(folder, requested, project):
@@ -125,8 +144,7 @@ def main(args, sources, kit, vault, routes):
     a = p.parse_args(args)
     task = " ".join(a.task)
     topics = choose(task, a.topic)
-    if not topics:
-        print("Навыки выбирает Codex. Для материалов укажи --topic.")
+    print("До реализации выполни: robloxset study", *topics)
     for key in topics:
         print("-", WORK[key])
         print("  Навык: rs-" + key)
@@ -166,3 +184,7 @@ def main(args, sources, kit, vault, routes):
             )
     elif "assets" in topics:
         print("Каталог пока не установлен. Для ресурсов используй install.")
+    if "world" in topics:
+        print("Проверка: вид со спавна → проход до цели и назад → коллизии → кадр из Play.")
+    print("Запиши применение через review plan и результаты через review check.")
+    review.record("brief", topics)

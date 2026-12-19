@@ -18,6 +18,13 @@ test ! -e tools/robloxset
 test ! -e .gitmodules
 test ! -e .agents/skills
 "$r" router | grep "Roblox Director"
+"$r" brief "сделай карту" | grep rs-world
+"$r" study world > "$tmp/study.log"
+"$r" review plan "landmark" | grep landmark
+"$r" review check "spawn" | grep spawn
+"$r" review | grep "rs-world skill ✓ vault ✓"
+"$r" brief "пещера" > "$tmp/brief.log"
+"$r" review | grep "rs-world skill — vault —"
 "$r" check
 "$r" doctor --lite
 "$r" guide quality --rubric animation

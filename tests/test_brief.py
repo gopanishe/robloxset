@@ -6,10 +6,15 @@ import brief
 class BriefTests(unittest.TestCase):
     def test_codex_selects(self):
         for task in ("трейлер", "катсцена", "модель дома", "система торговли"):
-            self.assertEqual(brief.choose(task), [])
+            self.assertEqual(brief.choose(task), ["director"])
         self.assertEqual(
             brief.choose("магазин", ["shop", "ui", "shop"]), ["shop", "ui"]
         )
+
+    def test_scene(self):
+        for task in ("сделай карту", "пещера из ассетов", "build a map"):
+            self.assertEqual(brief.choose(task), ["world", "art", "assets", "visual"])
+        self.assertEqual(brief.choose("сделай карту", ["world"]), ["world"])
 
     def test_profiles(self):
         for topic in ("арена", "лес", "город", "обби", "освещение"):
