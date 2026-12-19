@@ -8,13 +8,18 @@ class BriefTests(unittest.TestCase):
         for task in ("трейлер", "катсцена", "модель дома", "система торговли"):
             self.assertEqual(brief.choose(task), ["director"])
         self.assertEqual(
-            brief.choose("магазин", ["shop", "ui", "shop"]), ["shop", "ui"]
+            brief.choose("магазин", ["shop", "ui", "shop"]), ["shop", "ui", "economy", "qa", "ux", "mobile", "visual"]
         )
 
     def test_scene(self):
         for task in ("сделай карту", "пещера из ассетов", "build a map"):
             self.assertEqual(brief.choose(task), ["world", "art", "assets", "visual"])
-        self.assertEqual(brief.choose("сделай карту", ["world"]), ["world"])
+        for forced in ([], ["world"], ["world", "art"], ["art"]):
+            result = brief.choose("Сделай карту в стиле Steal an Egg", forced)
+            self.assertEqual(set(result), {"world", "art", "assets", "visual"})
+            self.assertEqual(len(result), 4)
+        self.assertIn("art", brief.choose("", ["procedural"]))
+        self.assertEqual(brief.choose("", ["systems"]), ["systems", "network", "qa"])
 
     def test_profiles(self):
         for topic in ("арена", "лес", "город", "обби", "освещение"):

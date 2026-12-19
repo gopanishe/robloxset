@@ -299,3 +299,22 @@ def show(command, args=(), failed=False):
     action, skills = hint(command, args, failed)
     sys.stdout.flush()
     print("Дальше —", action, tags(skills), file=sys.stderr)
+
+
+REQUIRED = {
+    "world": ("art", "assets", "visual"),
+    "procedural": ("world", "assets", "visual"),
+    "ui": ("ux", "mobile", "visual"),
+    "systems": ("network", "qa"),
+    "shop": ("economy", "ui", "qa"),
+}
+
+
+def expand(keys):
+    """Stable transitive closure, even when two skills require each other."""
+    result = list(dict.fromkeys(keys))
+    for key in result:
+        for dep in REQUIRED.get(key, ()):
+            if dep not in result:
+                result.append(dep)
+    return result

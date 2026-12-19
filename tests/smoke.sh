@@ -19,10 +19,16 @@ test ! -e .gitmodules
 test ! -e .agents/skills
 "$r" router | grep "Roblox Director"
 "$r" brief "сделай карту" | grep rs-world
+"$r" brief "Сделай карту в стиле Steal an Egg" --topic world --topic art > "$tmp/egg.log"
+head -10 "$tmp/egg.log" | grep "rs-assets rs-visual"
+"$r" review | grep "rs-visual skill — vault —"
+"$r" map start TestZone
+"$r" review | grep "Пропущено: rs-assets"
 "$r" study world > "$tmp/study.log"
 "$r" review plan "landmark" | grep landmark
 "$r" review check "spawn" | grep spawn
 "$r" review | grep "rs-world skill ✓ vault ✓"
+"$r" review | grep "rs-visual skill ✓ vault ✓"
 "$r" brief "пещера" > "$tmp/brief.log"
 "$r" review | grep "rs-world skill — vault —"
 "$r" check

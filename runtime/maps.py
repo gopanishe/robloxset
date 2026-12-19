@@ -9,6 +9,8 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 import worldgen as gen
 import workflow
+import selection
+import review as journal
 
 DOC = Path("docs/roblox")
 STEPS = [
@@ -61,7 +63,7 @@ STEPS = [
 VIEWS = {
     "spawn": [0, 6, 56, 0, 4, 0],
     "path": [0, 6, 16, 0, 4, -32],
-    "overview": [75, 125, 95, 0, 0, 0],
+    "base": [24, 6, 8, 0, 4, 8],
 }
 GATES = ["Опора и пересечения", "Путь и спавн", "Коллизии", "Бюджет устройства"]
 LABELS = ["Композиция", "Навигация", "Стиль", "Свет", "Плотность", "Масштаб"]
@@ -163,11 +165,42 @@ def start(folder):
     link("World Design", f"- [{folder.name}](maps/{folder.name}/Stages.md)")
 
 
+def digest(pair):
+    h = hashlib.sha256()
+    for path in sorted(pair.glob("*/*")):
+        if path.is_file() and path.suffix in (".png", ".jpg", ".md", ".json"):
+            h.update(path.relative_to(pair).as_posix().encode())
+            h.update(local(path).read_bytes())
+    h.update(local(pair / "Views.json").read_bytes())
+    return h.hexdigest()
+
+
+def verified(pair):
+    marker = local(pair / "Score.sha256")
+    return (marker.is_file() and (pair / "Views.json").is_file()
+            and marker.read_text() == digest(pair))
+
+
+def gaps(folder):
+    if not selection.ready(local(folder / "Assets.json")):
+        yield f"rs-assets · map shortlist {folder.name} tree rock fence → map select {folder.name} NAME или --skip 'причина'"
+    if not any(verified(pair) for pair in folder.glob("review-*")):
+        yield f"rs-visual · нужны spawn/path/base до и после, отчёты и успешный map score {folder.name}"
+
+
 def pending(folder):
+    stage = "Проверь итоговый отчёт и критерий этапа в ROADMAP.md."
+    number = len(STEPS) + 1
     for line in (folder / "Stages.md").read_text(encoding="utf-8").splitlines():
         if line.startswith(("- [ ]", "- [~]")):
-            return line[6:]
-    return "Проверь итоговый отчёт и критерий этапа в ROADMAP.md."
+            stage = line[6:]
+            if stage.split(".")[0].isdigit():
+                number = int(stage.split(".")[0])
+            break
+    for gap in gaps(folder):
+        if number >= (5 if gap.startswith("rs-assets") else 9):
+            return gap
+    return stage
 
 
 def build(folder, a):
@@ -256,8 +289,13 @@ def audit(path, budget):
     return len(parts), errors
 
 
-def capture(views, dest, frames):
-    for name in VIEWS:
+def frame_data(views, frames):
+    # Older projects used overview instead of the base camera.
+    names = ("spawn", "path", "base" if "base" in views else "overview")
+    if not set(names) <= views.keys() or len({tuple(views[n][:3]) for n in names}) != 3:
+        raise ValueError("Нужны три разные позиции камер")
+    seen = set()
+    for name in names:
         values = views[name]
         if (
             len(values) != 6
@@ -282,7 +320,16 @@ def capture(views, dest, frames):
         )
         if not suffix:
             raise ValueError("Неизвестный формат кадра")
-        (dest / f"{name}.{suffix}").write_bytes(data)
+        fingerprint = hashlib.sha256(data).digest()
+        if fingerprint in seen:
+            raise ValueError("Кадры разных камер совпадают")
+        seen.add(fingerprint)
+        yield f"{name}.{suffix}", data
+
+
+def capture(views, dest, frames):
+    for filename, data in frame_data(views, frames):
+        (dest / filename).write_bytes(data)
 
 
 def review(folder, a):
@@ -314,7 +361,7 @@ def review(folder, a):
     )
     report = dest / "Report.md"
     lines = [f"# {folder.parent.name} · {folder.name} · {a.phase}"]
-    for name in VIEWS:
+    for name in ("spawn", "path", "base" if "base" in views else "overview"):
         image = next(dest.glob(name + ".*"))
         lines.append(f"![{name}]({image.name})")
     lines += [
@@ -332,6 +379,16 @@ def review(folder, a):
 
 
 def score(folder):
+    views = json.loads(local(folder / "Views.json").read_text())
+    previous = None
+    for phase in ("before", "after"):
+        evidence = json.loads(local(folder / phase / "Evidence.json").read_text())
+        frames = {data for _, data in frame_data(views, folder / phase)}
+        if evidence["views"] != views or (previous and previous != evidence):
+            raise ValueError("Камеры, Studio или режим не совпадают")
+        if previous and frames == prior_frames:
+            raise ValueError("Обе серии кадров совпадают")
+        previous, prior_frames = evidence, frames
     scores = []
     details = []
     for phase in ("before", "after"):
@@ -359,6 +416,7 @@ def score(folder):
     link("Quality History", summary)
     if remaining:
         raise SystemExit("Остались проверки в игре. Оценка предварительная.")
+    local(folder / "Score.sha256").write_text(digest(folder))
 
 
 def slug(value):
@@ -367,15 +425,20 @@ def slug(value):
     return value
 
 
-def main(args):
+def main(args, db=None):
     p = argparse.ArgumentParser(prog="robloxset map")
     sub = p.add_subparsers(dest="action", required=True)
-    for action in ("memory", "start", "next", "build", "audit", "capture", "score"):
+    for action in ("memory", "start", "next", "shortlist", "select", "build", "audit", "capture", "score"):
         c = sub.add_parser(action)
         if action == "memory":
             c.add_argument("--style", choices=gen.STYLES, default="alpine")
             continue
         c.add_argument("name", type=slug)
+        if action == "shortlist":
+            c.add_argument("terms", nargs="+")
+        if action == "select":
+            c.add_argument("models", nargs="*")
+            c.add_argument("--skip")
         if action in ("build", "audit"):
             c.add_argument("--budget", type=int, default=600)
         if action == "build":
@@ -394,7 +457,7 @@ def main(args):
                 "--frames",
                 required=True,
                 type=Path,
-                help="Directory with spawn, path and overview PNG/JPG captured by Codex",
+                help="Directory with spawn, path and base PNG/JPG captured by Codex",
             )
             c.add_argument("--client", action="store_true")
     a = p.parse_args(args)
@@ -406,6 +469,20 @@ def main(args):
     if a.action in ("start", "build"):
         memory()
         start(folder)
+        journal.record("zone", a.name)
+    if a.action in ("shortlist", "select"):
+        if not (folder / "Stages.md").is_file():
+            raise ValueError("Сначала выполни map start " + a.name)
+        path = local(folder / "Assets.json")
+        if a.action == "shortlist":
+            data = {"queries": selection.shortlist(db, a.terms)}
+        else:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            data["decision"] = selection.select(data["queries"], a.models, a.skip)
+            print(data["decision"])
+        path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        journal.record("zone", a.name)
+        return
     if a.action in ("build", "audit"):
         dest = build(folder, a) if a.action == "build" else local(folder / a.version)
         count, errors = audit(local(dest / "Map.rbxmx"), a.budget)

@@ -495,7 +495,7 @@ def main():
     if sys.argv[1:2] == ["map"]:
         import maps
 
-        maps.main(sys.argv[2:])
+        maps.main(sys.argv[2:], KIT / "catalog.db")
         return
     if sys.argv[1:2] in (["study"], ["review"]):
         import review

@@ -39,13 +39,13 @@ def world_profiles(task):
 
 
 def choose(task, explicit=()):
-    if explicit:
-        return list(dict.fromkeys(explicit))
-    keys = []
+    keys = list(explicit or ())
     if world_profiles(task) or re.search(
         r"\b(?:карт(?:а|у|ы|е|ой)?|плейс\w*|сцен[ауые]|пещер\w*|map|level|cave|arena|obby|steal an egg)\b", task, re.I
     ):
-        keys.extend(["world", "art", "assets", "visual"])
+        keys = workflow.expand([*keys, "world"])
+    if explicit:
+        return workflow.expand(keys)
     for key, pattern in [
         ("assets", "ассет|asset|импорт|import"),
         ("procedural", "процедурн|procedural"),
@@ -58,7 +58,7 @@ def choose(task, explicit=()):
     ]:
         if re.search(pattern, task, re.I) and key not in keys:
             keys.append(key)
-    return keys or ["director"]
+    return workflow.expand(keys or ["director"])
 
 
 def dependencies(folder, requested, project):
@@ -145,6 +145,16 @@ def main(args, sources, kit, vault, routes):
     task = " ".join(a.task)
     topics = choose(task, a.topic)
     print("До реализации выполни: robloxset study", *topics)
+    added = [key for key in topics if key not in (a.topic or [])]
+    if added:
+        print("Автоматически добавлены:", workflow.tags(" ".join(added)))
+    if "world" in topics:
+        extra = "egg nest" if re.search("egg|яйц", task, re.I) else ""
+        print("R = robloxset. R map start Zone → R map shortlist Zone tree fence rock", extra)
+        print("Открой превью. После блокинга примени модели и запиши R map select Zone NAME ... или --skip 'причина'.")
+        print("Сними spawn/path/base → R map capture Zone before --studio ID --frames DIR")
+        print("Исправь видимую проблему, повтори capture с after. Заполни оба Report.md.")
+        print("R map score Zone → Playtest и повторный score → R review check 'результат' → R map next Zone → R review")
     for key in topics:
         print("-", WORK[key])
         print("  Навык: rs-" + key)

@@ -82,10 +82,10 @@ class MapTests(unittest.TestCase):
         self.run_map("start", "Port")
         frames = Path("frames")
         frames.mkdir()
-        for name in maps.VIEWS:
-            (frames / (name + ".png")).write_bytes(b"\x89PNGmock")
         pair = self.folder / "review-01"
         for phase in ("before", "after"):
+            for name in maps.VIEWS:
+                (frames / (name + ".png")).write_bytes(b"\x89PNG" + (name + phase).encode())
             self.run_map(
                 "capture", "Port", phase, "--studio", "test", "--frames", "frames"
             )
@@ -99,6 +99,22 @@ class MapTests(unittest.TestCase):
         report.write_text(report.read_text().replace("[ ]", "[x]"))
         self.run_map("score", "Port")
         self.assertIn("Изменение 5.0", self.output.getvalue())
+        self.assertTrue(maps.verified(pair))
+        (pair / "after/base.png").unlink()
+        self.assertFalse(maps.verified(pair))
+
+    def test_map_gates(self):
+        self.run_map("start", "Port")
+        stages = self.folder / "Stages.md"
+        stages.write_text(stages.read_text().replace("[ ]", "[x]"))
+        self.assertIn("rs-assets", maps.pending(self.folder))
+        (self.folder / "Assets.json").write_text(json.dumps({"queries": {"tree": ["Pine"]}}))
+        with self.assertRaises(ValueError):
+            self.run_map("select", "Port", "Other")
+        self.run_map("select", "Port", "Pine")
+        self.assertIn("rs-visual", maps.pending(self.folder))
+        self.run_map("select", "Port", "--skip", "wrong scale")
+        self.assertIn("rs-visual", maps.pending(self.folder))
 
     def test_no_symlink(self):
         Path("docs").mkdir()

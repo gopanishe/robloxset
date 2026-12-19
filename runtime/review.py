@@ -1,6 +1,7 @@
 """Project-local record of CLI output and the author's observations."""
 import argparse
 import json
+import workflow
 from pathlib import Path
 
 LOG = Path("docs/roblox/Review.jsonl")
@@ -22,8 +23,7 @@ def record(event, value):
 def study(keys, root, vault, topics):
     if not keys:
         raise ValueError("study KEY [KEY ...]")
-    for raw in keys:
-        key = raw.removeprefix("rs-")
+    for key in workflow.expand(raw.removeprefix("rs-") for raw in keys):
         if key not in topics:
             raise ValueError("Unknown skill " + key)
         for event, path in [
@@ -54,9 +54,36 @@ def main(args):
                 entries.clear()
             entries.setdefault(event, []).append(value)
     print("Последний brief. Вывод CLI не подтверждает применение материалов.")
-    for key in entries.get("brief", [[]])[-1]:
+    keys = workflow.expand(entries.get("brief", [[]])[-1])
+    if entries.get("zone"):
+        keys = workflow.expand([*keys, "world"])
+    missing = []
+    for key in keys:
+        if any(key not in entries.get(e, []) for e in ("skill", "vault")):
+            missing.append(key)
         print("rs-" + key, *[e + (" ✓" if key in entries.get(e, []) else " —")
                              for e in ("skill", "vault")])
+    if missing:
+        print("Пропущено. Выполни robloxset study", *missing)
+    if "world" in keys:
+        import maps
+
+        zones = entries.get("zone", [])
+        if not zones:
+            print("Не выбрана зона. Выполни robloxset map start NAME")
+        for zone in dict.fromkeys(zones):
+            folder = maps.local(maps.DOC / "maps" / maps.slug(zone))
+            if not (folder / "Stages.md").is_file():
+                print("Нет Stages.md для", zone)
+                continue
+            print(zone, maps.pending(folder))
+            assets = maps.local(folder / "Assets.json")
+            if assets.is_file():
+                print("Выбор моделей:", json.loads(assets.read_text()).get("decision"))
+            for gap in maps.gaps(folder):
+                print("Пропущено:", gap)
+        if not entries.get("check"):
+            print("Нет наблюдения Playtest. Выполни review check после проверки.")
     if not entries.get("brief"):
         print("Нет brief")
     for event in ("plan", "check"):

@@ -43,6 +43,20 @@
 
 В Art Direction.md можно изменить HEX каждой роли. Для отдельной версии доступно `--style alpine`, `coastal` или `twilight`. Изменённый рецепт получит новую папку. Для просмотра собери `rojo build preview.project.json -o Preview.rbxlx` в папке версии или импортируй копию Map.rbxmx в Studio. Рабочий Workspace не меняется автоматически.
 
+### Обязательные навыки и проверка зоны
+
+| Навык | Прямые зависимости |
+|---|---|
+| world | art, assets, visual |
+| procedural | world, assets, visual |
+| ui | ux, mobile, visual |
+| systems | network, qa |
+| shop | economy, ui, qa |
+
+Для новой карты после init и brief выполни R map start Zone из корня игры, R study world и R map shortlist Zone tree rock fence с тегами под задачу. Посмотри превью и размеры. После черновой геометрии используй подходящие модели каталога по rs-assets, проверь их в сохранённой сцене. Запиши R map select Zone NAME ... или R map select Zone --skip "почему просмотренные модели не подходят". Временный импорт пометь отдельно. По rs-visual сними spawn, path, base до и после улучшения, заполни оба отчёта, проверь маршрут в Play и выполни R map score Zone. Проверь R map next Zone и R review. Пропущенные проверки оставь открытыми.
+
+Каждый shortlist заменяет предыдущую выборку зоны в Assets.json. Передай все теги сразу, до шести моделей на тег. Select фиксирует решение автора, присутствие модели проверь в Studio. В Views.json укажи разные позиции камер spawn, path, base. Для старых зон поддерживается overview. Успешный score сохраняет контрольную сумму файлов пары. При изменении отчётов или кадров повтори score. CLI проверяет координаты, различие файлов и комплектность, содержимое ракурсов оценивает агент.
+
 ### Сравнение кадров
 
 1. В `docs/roblox/maps/Coast/Views.json` укажи для каждого вида XYZ камеры и XYZ цели. Через screen_capture сохрани три кадра в DIR и выполни `R map capture Coast before --studio ID --review 01 --frames DIR`. Для Play добавь `--client`. При первой съёмке набор камер копируется в папку пары.
@@ -61,7 +75,7 @@
 
 Агент начинает с проекта, объединяет планировку уровня, подбор моделей, серверную выдачу награды и проверку повторного открытия. Он читает только подходящие заметки из Obsidian Vault. Для локальной работы достаточно Studio и Rojo. Публикация игры и Open Cloud не нужны.
 
-Brief предлагает навыки по ключевым словам. Для неизвестной задачи начни с rs-director. Явные --topic заменяют подбор. Для примера выполни `R brief "ежедневная награда" --topic rewards --module DailyRewards`. Команда показывает прямые и транзитивные статические зависимости пакета и совпадения имён в src. Для поиска ассетов добавь --topic assets. Неизвестные способы require проверяй отдельно.
+Brief предлагает навыки по ключевым словам. Для неизвестной задачи начни с rs-director. Явные --topic уточняют подбор. Для карт сохраняется world. Зависимости раскрываются рекурсивно в brief, study и review. Для примера выполни `R brief "ежедневная награда" --topic rewards --module DailyRewards`. Команда показывает прямые и транзитивные статические зависимости пакета и совпадения имён в src. Для поиска ассетов добавь --topic assets. Неизвестные способы require проверяй отдельно.
 
 `R guide ui --section "?"` выводит заголовки, `R guide ui --section Typography` — соответствующие разделы, `--full` — полные материалы. `R guide quality --rubric ui` показывает критерии. Для базовой проверки без пакета ассетов используй `R doctor --lite`.
 
@@ -134,7 +148,7 @@ robloxset doctor
 
 ### Подготовка данных для штатного MCP
 
-В Codex используй штатный Roblox Studio MCP. Для локальных файлов у команд place и import есть режим `--export FILE`. Он готовит Luau для execute_luau без второго подключения и без изменения игры. С `--ids IDs.json` можно подставить проверенные ID по ключам Model, Animation или именам файлов текстур без расширений. Для отчёта из готовых снимков передай `map capture` параметр `--frames DIR` с файлами spawn, path, overview в PNG или JPEG. Инструкции в [rs-assets](skills/rs-assets/SKILL.md) и [rs-visual](skills/rs-visual/SKILL.md).
+В Codex используй штатный Roblox Studio MCP. Для локальных файлов у команд place и import есть режим `--export FILE`. Он готовит Luau для execute_luau без второго подключения и без изменения игры. С `--ids IDs.json` можно подставить проверенные ID по ключам Model, Animation или именам файлов текстур без расширений. Для отчёта из готовых снимков передай `map capture` параметр `--frames DIR` с файлами spawn, path, base в PNG или JPEG. Инструкции в [rs-assets](skills/rs-assets/SKILL.md) и [rs-visual](skills/rs-visual/SKILL.md).
 
 Команды ниже только готовят файлы. Codex передаёт их содержимое в execute_luau с выбранным studio_id и режимом. Для повторного экспорта используй новое имя.
 

@@ -5,6 +5,9 @@ description: Roblox. Каталог и импорт ресурсов.
 
 # Каталог и импорт ресурсов
 
+Для новой карты после init и brief выполни R map start Zone из корня игры, R study world и R map shortlist Zone tree rock fence с тегами под задачу. Посмотри превью и размеры. После черновой геометрии используй подходящие модели каталога по rs-assets, проверь их в сохранённой сцене. Запиши R map select Zone NAME ... или R map select Zone --skip "почему просмотренные модели не подходят". Временный импорт пометь отдельно. По rs-visual сними spawn, path, base до и после улучшения, заполни оба отчёта, проверь маршрут в Play и выполни R map score Zone. Проверь R map next Zone и R review. Пропущенные проверки оставь открытыми.
+
+
 Для этой задачи открой R guide assets. Прочитай применимые разделы исходников (lihfolk-assets, roblox-asset-import, creator-store-security-audit, asset-pipeline), включая процедуру, ограничения, проверки и формат результата. Для оглавления используй R guide assets --section "?". Полные тексты доступны через R guide assets --full. Используй примеры из папок оригиналов и правила интеграции из ROUTER.md.
 
 Работай из корня игры по выводу `robloxset router`. R — команда проекта из этого файла.
