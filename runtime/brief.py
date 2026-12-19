@@ -1,0 +1,168 @@
+"""Compose one local development brief from the bundled skill routes."""
+
+import argparse
+import re
+
+import catalog
+import workflow
+
+# Skill order comes from Codex. Patterns only retrieve local examples.
+TOPICS = workflow.topics()
+WORK = {key: skill[3] for key, skill in workflow.SKILLS.items()}
+
+TAGS = {
+    "pinetree": "лес(?!т)|сосн|деревь|forest|pine|trees?",
+    "boulder": "скал|камн|валун|rock|boulder",
+    "lantern": "фонар|lantern",
+    "chest": "сундук|chest",
+    "crate": "ящик|crate",
+    "fence": "забор|fence",
+    "gem": "кристалл|руда|руды|crystal|gem",
+    "coin": "монет|coin",
+    "sword": "меч|sword",
+    "wood": "деревян|wood",
+    "clear_day": "дневн|ясн|clear day",
+    "sky": "небо|sky",
+    "iceball": "ледян|льда|iceball",
+    "slashsweep": "взмах|slash",
+    "swordheavy": "тяж[её]л.*удар|heavy attack",
+}
+
+
+def world_profiles(task):
+    return [
+        (name, note, check)
+        for name, pattern, note, check in workflow.WORLD
+        if re.search(pattern, task, re.I)
+    ]
+
+
+def choose(task, explicit=()):
+    # Codex selects the relevant skills. Preserve its order.
+    return list(dict.fromkeys(explicit or ()))
+
+
+def dependencies(folder, requested, project):
+    """Static imports used by the pinned LihFolk modules, without executing Luau."""
+    modules = {p.stem: p for p in folder.glob("*/*.luau")}
+    seen = set()
+
+    def visit(name, stack):
+        if name in stack:
+            raise ValueError("Cycle: " + " → ".join(stack + [name]))
+        if name in seen:
+            return
+        if name not in modules:
+            raise ValueError("Missing: " + " → ".join(stack + [name]))
+        path = modules[name]
+        children = []
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line.strip().startswith("--") or "require(" not in line:
+                continue
+            match = re.search(
+                r"""require\((?:script\.Parent|Shared|ReplicatedStorage)((?:(?:\.\w+)|(?::WaitForChild\(["']\w+["']\)))+)\)""",
+                line,
+            )
+            if not match:
+                print("Проверь вручную", path, line.strip())
+                continue
+            children.append(re.findall(r"\w+", match[1])[-1])
+        for child in children:
+            visit(child, stack + [name])
+        seen.add(name)
+        print(path.relative_to(folder), "→", ", ".join(children) or "—")
+        for f in project.rglob(name + ".*"):
+            if f.suffix in (".lua", ".luau"):
+                print("Сверь существующий модуль", f)
+
+    for name in requested:
+        visit(name, [])
+    return seen
+
+
+def candidates(db, task):
+    tags = [tag for tag, pattern in TAGS.items() if re.search(pattern, task.lower())]
+    if "clear_day" in tags and "sky" in tags:
+        tags.remove("sky")
+    seen = set()
+    for tag in tags[:6]:
+        category = {
+            "wood": "Materials",
+            "sky": "Skies",
+            "clear_day": "Skies",
+            "swordheavy": "Animations",
+            "iceball": "VFX",
+            "slashsweep": "VFX",
+        }.get(tag, "Models")
+        rows = [
+            (label, row)
+            for cat, label, row in catalog.query(db, [tag], -1)
+            if cat == category
+        ]
+        if not rows:
+            continue
+        name, row = max(
+            rows,
+            key=lambda pair: (
+                float(pair[1].get("score") or 0),
+                -int(pair[1].get("tris") or 0),
+            ),
+        )
+        if name in seen:
+            continue
+        seen.add(name)
+        yield category, name, row
+
+
+def main(args, sources, kit, vault, routes):
+    p = argparse.ArgumentParser(
+        prog="robloxset brief",
+        description="Локальный подбор инструкций, модулей, заметок и ресурсов",
+    )
+    p.add_argument("task", nargs="+")
+    p.add_argument("--module", action="append", default=[])
+    p.add_argument("--topic", action="append", choices=WORK)
+    a = p.parse_args(args)
+    task = " ".join(a.task)
+    topics = choose(task, a.topic)
+    if not topics:
+        print("Навыки выбирает Codex. Для материалов укажи --topic.")
+    for key in topics:
+        print("-", WORK[key])
+        print("  Навык: rs-" + key)
+        note = TOPICS[key][0]
+        print(
+            "  Vault V2", vault / note if (vault / note).is_file() else "не установлен"
+        )
+    if "world" in topics:
+        for name, note, check in world_profiles(task):
+            print(name, "—", check)
+            print("  Vault V2", vault / note if (vault / note).is_file() else note)
+        print("Для новой зоны — map start NAME. Для продолжения — map next NAME.")
+        print(
+            "Стиль — rs-art · Геометрия — rs-procedural · Сравнение кадров — rs-visual"
+        )
+    if a.module:
+        from pathlib import Path
+
+        dependencies(sources / "lihfolk-systems/src", a.module, Path("src"))
+    for pattern, title in [
+        ("раунд|round", "Round-Based Minigame Loop"),
+        ("питом|pet hatching", "Pet Hatching and Following"),
+        ("ежеднев|daily reward", "Daily Rewards System"),
+        ("game ?pass|робукс|robux", "Shop with Game Passes and Developer Products"),
+    ]:
+        example = vault / "24 Worked Builds" / (title + " End to End.md")
+        if re.search(pattern, task.lower()) and example.is_file():
+            print("Пример", example)
+    db = kit / "catalog.db"
+    if db.exists() and "assets" in topics:
+        for cat, name, row in candidates(db, task):
+            print(
+                cat,
+                name,
+                row.get("dims_studs", ""),
+                row.get("preview") or row.get("path") or "",
+            )
+    elif "assets" in topics:
+        print("Каталог пока не установлен. Для ресурсов используй install.")

@@ -1,8 +1,47 @@
 # Robloxset
 
-Инструменты для разработки Roblox-игр с Codex. Подключи проект через Git submodule, открой игру в Studio и попроси агента собрать сцену или проверить механику. Код игры остаётся в её репозитории. Общие инструменты, справочники и 1079 ресурсов скачиваются один раз на компьютер.
+Инструменты для разработки Roblox-игр с Codex. Подключи проект командой `robloxset init`, открой игру в Studio и попроси агента собрать сцену или проверить механику. Код игры остаётся в её репозитории. Общие инструменты, справочники и 1079 ресурсов скачиваются один раз на компьютер.
 
 [Установка](#start) · [Первая сцена](#scene) · [Команды](#commands) · [Обновление](#update) · [Решение проблем](#help)
+
+## [Маршрут разработки в Obsidian](Маршрут.md)
+
+Карта связывает 11 этапов Ash с критериями перехода, 58 навыками и заметками LihFolk Vault V2. В Obsidian открой LihFolk Vault V2 → Robloxset → Старт. Команда `R vault-refresh` обновляет справочник и страницы навыков. Для поиска по справочнику используй `vault "session locking"`.
+
+## Карты и проектная память
+
+В корне игры R означает `robloxset`. Храни ROADMAP.md и всю папку docs/roblox вместе с игрой в Git. При переносе или создании форка они переезжают вместе с кодом. Сборка не копирует записи игры в общий Vault.
+
+При переходе со старой версии сохрани копию раздела Robloxset/Проекты, сравни заметки и вложения с файлами соответствующей игры и перенеси уникальные изменения. Установщик оставляет старые копии без изменений.
+
+### Защита при обновлении
+
+Обновляй сборку через R update. При смене закреплённой версии LihFolk установщик копирует Vault в RobloxStudioKit/robloxset-backups и сравнивает файлы с предыдущими контрольными суммами. Каталог Robloxset зарезервирован. Настройки Obsidian и правки пользователя сохраняются, входящие конфликтующие файлы остаются в robloxset-state/incoming. Старые файлы автоматически не удаляются. Не запускай git reset или clean в папке lih. Вручную заменяя папку Vault, можно обойти защиту. Папку robloxset-state сохраняй вместе с Vault.
+
+Начни с `docs/roblox/Project Hub.md`. Общая база LihFolk Vault V2 остаётся справочником. Секреты и настройки Obsidian не добавляй в Git.
+
+| Команда | Результат |
+|---|---|
+| `R map memory --style coastal` | Добавляет отсутствующие заметки. Стартовый стиль действует только при создании Art Direction.md |
+| `R map start Coast` | Создаёт девять этапов и настройки камер. ID зоны содержит латинские буквы, цифры, дефис или подчёркивание |
+| `R map next Coast` | Показывает первый незакрытый этап в Stages.md. После проверки отметь его и приложи наблюдение |
+| `R map build Coast district --seed 27` | Создаёт редактируемую модель, схему сверху, рецепт, заметку Preview.md и проект Rojo |
+| `R map build Coast road --curve -60 0 0 56 60 0` | Строит дорогу по квадратичной кривой из трёх точек XZ |
+| `R map audit Coast VERSION --budget 450` | Проверяет файл указанной версии из Stages.md, включая число деталей, размеры, закрепление, полные дубли и коллизии декора |
+
+Выбери один из восьми модулей `road river mountain island house forest district dungeon`. Они создают отдельные заготовки из Part вокруг начала координат. Река обозначает русло без плавания. Гора и остров сделаны уступами. Форму дороги и русла задаёт кривая, остальные генераторы используют seed. Лимит по умолчанию в 600 деталей относится к одному модулю. Замени его по результатам измерений на устройстве.
+
+В Art Direction.md можно изменить HEX каждой роли. Для отдельной версии доступно `--style alpine`, `coastal` или `twilight`. Изменённый рецепт получит новую папку. Для просмотра собери `rojo build preview.project.json -o Preview.rbxlx` в папке версии или импортируй копию Map.rbxmx в Studio. Рабочий Workspace не меняется автоматически.
+
+### Сравнение кадров
+
+1. В `docs/roblox/maps/Coast/Views.json` укажи для каждого вида XYZ камеры и XYZ цели. Через screen_capture сохрани три кадра в DIR и выполни `R map capture Coast before --studio ID --review 01 --frames DIR`. Для Play добавь `--client`. При первой съёмке набор камер копируется в папку пары.
+2. Исправь главную помеху и повтори команду с `after`. Для следующей пары измени номер. Агент по [rs-visual](skills/rs-visual/SKILL.md) изучает кадры и заполняет оба Report.md по рубрике W1–W6 из `R guide visual`. Баллы ставятся по наблюдениям. Без кадров оценка не выставляется.
+3. `R map score Coast --review 01` считает взвешенную разницу и записывает сравнение в Playtest Reports.md. Если остались проверки в игре, результат предварительный. Статический аудит не измеряет FPS и не подтверждает возможность прохождения.
+
+## Интерфейс и игровые сигналы
+
+Для переноса макета используй [rs-figma](skills/rs-figma/SKILL.md) и [rs-ui](skills/rs-ui/SKILL.md). [Анимация](skills/rs-animation/SKILL.md), [эффекты](skills/rs-vfx/SKILL.md) и [звук](skills/rs-sfx/SKILL.md) работают отдельно. Для согласования их по времени предназначен rs-feedback. Команда `guide ui --full` выводит исходные процедуры, рубрики и заметку Vault. Ключ ui можно заменить любым другим.
 
 ## Как работать с агентом
 
@@ -12,7 +51,9 @@
 
 Агент начинает с проекта, объединяет планировку уровня, подбор моделей, серверную выдачу награды и проверку повторного открытия. Он читает только подходящие заметки из Obsidian Vault. Для локальной работы достаточно Studio и Rojo. Публикация игры и Open Cloud не нужны.
 
-Посмотреть подбор самостоятельно можно через `python3 tools/robloxset/robloxset brief "Лесной плейс с камнями и сундуком"`. Это локальная подсказка, сама команда не меняет сцену. Подбор основан на ключевых словах, возможные темы перечислены в `brief --help`. Для точного выбора можно повторить `--topic world --topic economy`.
+Codex выбирает навыки по смыслу. Для примера выполни `R brief "ежедневная награда" --topic rewards --module DailyRewards`. Команда показывает прямые и транзитивные статические зависимости пакета и совпадения имён в src. Для поиска ассетов добавь --topic assets. Неизвестные способы require проверяй отдельно.
+
+`R guide ui --section "?"` выводит заголовки, `R guide ui --section Typography` — соответствующие разделы, `--full` — полные материалы. `R guide quality --rubric ui` показывает критерии. Для базовой проверки без пакета ассетов используй `R doctor --lite`.
 
 ## Как продолжать работу
 
@@ -20,7 +61,11 @@
 
 После каждой команды CLI подсказывает следующий шаг и навыки в stderr. В чате агент завершает ответ одной рекомендацией с учётом результата. Подсказка не запускает действие. Файл ROADMAP.md в игре сохраняет прогресс между сессиями. Этапы, критерии переходов и команды описаны в [каталоге навыков](skills/README.md).
 
-Для существующей игры после обновления выполни из корня игры `python3 tools/robloxset/robloxset install` и открой новую сессию Codex. Установщик сохранит существующий план и пользовательские навыки. Неизменённый старый roblox-director архивируется рядом с прежним файлом.
+### Переход со старой установки
+
+В отдельной папке исходников Robloxset выполни `python3 robloxset install` один раз. Сохрани прежний ROBLOXSET_HOME, если задавал его. Установщик использует существующие assets, lih и robloxset-state. Не перемещай папку исходников после установки. Глобальная команда запускает код из неё.
+
+В корне старой игры выполни `robloxset init` и `robloxset doctor`. Старые локальные навыки и подмодуль сохраняются для проверки. Если есть tools/robloxset, проверь его локальные изменения и коммиты. После сохранения своего кода убери старый подмодуль командой `git rm tools/robloxset`. Проверь изменения .gitmodules. Удали только устаревшие копии rs-* в .agents/skills после сравнения с общей версией.
 
 <a id="start"></a>
 ## Первый запуск
@@ -32,20 +77,24 @@
 **Windows · PowerShell**
 ```powershell
 git clone https://github.com/gopanishe/robloxset.git
-py -3 robloxset/robloxset init MyGame
+py -3 robloxset/robloxset install
+robloxset init MyGame
 cd MyGame
-py -3 tools/robloxset/robloxset doctor
+robloxset doctor
 ```
 
 **macOS или Linux · Terminal**
 ```bash
 git clone https://github.com/gopanishe/robloxset.git
-python3 robloxset/robloxset init MyGame
+python3 robloxset/robloxset install
+robloxset init MyGame
 cd MyGame
-python3 tools/robloxset/robloxset doctor
+robloxset doctor
 ```
 
-Для следующей игры достаточно одной команды из родительской папки — `python3 robloxset/robloxset init AnotherGame`. В Windows замени `python3` на `py -3` во всех примерах.
+Команда устанавливается в `~/.local/bin` (Windows — `%USERPROFILE%\.local\bin`). Если каталог отсутствует в PATH, добавь его перед вызовом robloxset.
+
+Для следующей игры выполни `robloxset init AnotherGame` или `robloxset init` в её корне. Подключение работает без сети. Оно не запускает установку, настройку Studio или обновление Vault.
 
 | Платформа | Что доступно |
 |---|---|
@@ -57,40 +106,42 @@ python3 tools/robloxset/robloxset doctor
 
 ### Что произойдёт при установке
 
-1. Все [31 навык rs-](skills/README.md) и 62 справочных исходника уже в репозитории. Установщик скачает базу Obsidian LihFolk, Rojo, StyLua, Selene, Luau LSP, определения Roblox и модуль PyPNG. Отдельно устанавливать пакеты через pip не нужно.
+1. Все [58 навыков rs-](skills/README.md) и справочники Ash уже в репозитории. Материалы LihFolk читаются из общей закреплённой версии пакета. Команда `guide` показывает их локальные пути. Установщик скачает базу Obsidian LihFolk, Rojo, StyLua, Selene, Luau LSP, определения Roblox и модуль PyPNG. Отдельно устанавливать пакеты через pip не нужно.
 2. Загрузит архив LihFolk v2.5.0 размером 1,4 ГБ, проверит SHA-256 и создаст локальный индекс SQLite. Оставь около 4 ГБ свободного места. Общая папка — `RobloxStudioKit` в домашнем каталоге. Для другого диска заранее задай `ROBLOXSET_HOME` и используй его во всех сессиях.
-3. При наличии Studio и Codex CLI зарегистрирует MCP и поставит плагин Rojo, если они отсутствуют. Можно пропустить настройку флагом `--no-studio`. Флаг `--lite` откладывает загрузку ассетов до первой команды каталога или импорта.
-4. Создаст или подключит репозиторий игры, добавит `tools/robloxset`, инструкции в `AGENTS.md`, навыки `rs-*`, план `ROADMAP.md` и память `docs/roblox/CURRENT_STATE.md`. В пустой игре создаст карту Rojo и `src/client`, `src/server`, `src/shared`. Существующие карты не мигрируют автоматически.
+3. При наличии Studio поставит отсутствующий плагин Rojo. Настройки MCP в Codex остаются без изменений. Можно пропустить настройку флагом `--no-studio`. Флаг `--lite` откладывает загрузку ассетов до первой команды каталога или импорта.
+4. Команда `init` создаст или подключит репозиторий игры, добавит `.robloxset.json`, инструкции в `AGENTS.md`, план `ROADMAP.md` и память `docs/roblox/CURRENT_STATE.md`. В пустой игре создаст карту Rojo и `src/client`, `src/server`, `src/shared`. Существующие карты не мигрируют автоматически.
 
-Проверь `git status` в папке игры и добавь нужные изменения в коммит вместе с .gitmodules и подмодулем. Установщик сам игру не публикует.
+Проверь `git status` в папке игры и добавь нужные изменения в коммит. Установщик сам игру не публикует.
 
 <a id="scene"></a>
 ## Первая сцена
 
 1. Открой папку **MyGame** в новой сессии Codex. Открой пустую тестовую игру в Studio. Если плагин не появился сразу после установки, перезапусти Studio.
-2. Для синхронизации кода запусти из папки игры `python3 tools/robloxset/robloxset serve`. В плагине Rojo подключись к `localhost:34872`. Проверь предлагаемые изменения перед применением. Оставь сервер работающим.
-3. Для импорта через MCP достаточно открытой Studio. Используй второе окно терминала или попроси Codex выполнить задачу.
+2. Для синхронизации кода запусти из папки игры `robloxset serve`. В плагине Rojo подключись к `localhost:34872`. Проверь предлагаемые изменения перед применением. Оставь сервер работающим.
+3. Проверь доступность открытого place в штатном MCP Codex через list_roblox_studios.
 
 > Подбери сосну и валун из локальной библиотеки. Расставь их по краям площадки, добавь дневное небо и ледяной эффект. Проверь результат в Studio и повтори превью на клиенте в Playtest. Ничего не загружай в облако.
 
-### Попробовать вручную
+### Подготовка данных для штатного MCP
 
-В режиме Edit выполни команды из корня игры. При одной сессии Studio выбирается автоматически. Если окон несколько, добавь `--studio MyGame.rbxl` или ID сессии к каждой команде.
+В Codex используй штатный Roblox Studio MCP. Для локальных файлов у команд place и import есть режим `--export FILE`. Он готовит Luau для execute_luau без второго подключения и без изменения игры. С `--ids IDs.json` можно подставить проверенные ID по ключам Model, Animation или именам файлов текстур без расширений. Для отчёта из готовых снимков передай `map capture` параметр `--frames DIR` с файлами spawn, path, overview в PNG или JPEG. Инструкции в [rs-assets](skills/rs-assets/SKILL.md) и [rs-visual](skills/rs-visual/SKILL.md).
+
+Команды ниже только готовят файлы. Codex передаёт их содержимое в execute_luau с выбранным studio_id и режимом. Для повторного экспорта используй новое имя.
 
 ```bash
-python3 tools/robloxset/robloxset assets models tree
-python3 tools/robloxset/robloxset place pinetree --slot pine --at -4 0 1 --yaw 45
-python3 tools/robloxset/robloxset place boulder --slot rock --at 3 0 0 --budget 400
-python3 tools/robloxset/robloxset import material bark_cedar_003 --at 0 0 6
-python3 tools/robloxset/robloxset import sky clear_day_azure_000
-python3 tools/robloxset/robloxset import animation SwordHeavy
-python3 tools/robloxset/robloxset import vfx IceBall --at 0 3 6
+robloxset assets models tree
+robloxset place pinetree --slot pine --at -4 0 1 --yaw 45 --export pinetree.luau
+robloxset place boulder --slot rock --at 3 0 0 --budget 400 --export boulder.luau
+robloxset import material bark_cedar_003 --at 0 0 6 --export material.luau
+robloxset import sky clear_day_azure_000 --export sky.luau
+robloxset import animation SwordHeavy --export animation.luau
+robloxset import vfx IceBall --at 0 3 6 --export vfx.luau
 ```
 
 Запусти Playtest и проверь анимацию на локальном персонаже.
 
 ```bash
-python3 tools/robloxset/robloxset import animation SwordHeavy --client --play
+robloxset import animation SwordHeavy --client --play --export animation-play.luau
 ```
 
 **Локальные превью временные.** EditableImage и EditableMesh не переносятся автоматически из редактора на игровой клиент. Для проверки в Playtest повтори нужные команды с `--client`. После Stop изменения клиента исчезают. Объекты Studio не записываются обратно в Rojo. Не публикуй превью как готовые ресурсы.
@@ -108,38 +159,41 @@ python3 tools/robloxset/robloxset import animation SwordHeavy --client --play
 <a id="commands"></a>
 ## Команды
 
-После `python3 tools/robloxset/robloxset` добавь одну из команд.
+После `robloxset` добавь одну из команд.
 
 | Команда | Для чего |
 |---|---|
-| `doctor` | Проверить файлы, инструменты, ссылки и регистрацию MCP. Проверка не открывает Studio |
+| `doctor` | Проверить файлы, инструменты и ссылки. Проверка не открывает Studio |
 | `brief "описание задачи"` | Объединённые шаги, модули, заметки и ресурсы |
 | `roadmap` | Показать план разработки игры |
-| `next` | Найти первый незакрытый пункт и предложить навыки |
+| `next` | Показать доступную задачу или проверку этапа |
 | `skills` или `skills ui` | Список навыков rs- или фильтр по имени |
-| `guide` или `guide world assets visual` | Показать 31 направление или нужные связи между ними |
+| `guide` или `guide world assets visual` | Показать 58 направлений или нужные связи между ними |
 | `vault "DataStore session locking"` | Найти рекомендации в Obsidian Vault |
 | `gallery` | Создать gallery.html в общей папке и вывести путь |
 | `assets wood` | Найти до 10 ресурсов |
 | `place --help` или `import --help` | Показать параметры размещения |
 | `check` | Проверить стандартный src через Luau LSP, StyLua, Selene и собрать временный place через Rojo |
 | `serve` | Запустить Rojo, остановка через Ctrl+C |
+| `init [PATH]` | Подключить игру без копирования инструментов |
+| `router` | Прочитать общие инструкции Codex |
 | `install` | Загрузить зависимости на новой машине |
-| `update` | Обновить версию подмодуля и зависимости текущей игры |
+| `update` | Обновить общую установку для всех игр |
 
 <a id="update"></a>
 ## Перенос и обновление
 
-Чтобы открыть существующую игру на другой машине, клонируй её с `git clone --recurse-submodules URL_ИГРЫ`. Из корня игры запусти `python3 tools/robloxset/robloxset install`. В том числе потребуется доступ к этому приватному репозиторию.
+На другой машине один раз установи Robloxset и клонируй игру обычным `git clone`. В корне игры выполни `robloxset doctor`.
 
-Для обновления выполни `python3 tools/robloxset/robloxset update`, проверь `git diff --submodule` и тесты. После проверки закоммить новую ссылку на tools/robloxset в игре. Остальные проекты сохранят прежнюю версию. Для проверки самого robloxset из его исходной папки запусти `python3 -B -m unittest`, а при наличии Bash — `./smoke.sh`.
+Команда `robloxset update` выполняет `git pull --ff-only` в чистой папке исходников Robloxset и проверяет зависимости. В .robloxset.json записаны версия совместимости CLI и выпуск ассетов. При расхождении doctor предупредит, автоматического переключения версий нет.
+
+Для проверки исходников запусти `python3 -B -m unittest` и `bash tests/smoke.sh`.
 
 <a id="help"></a>
 ## Если что-то пошло не так
 
 - **Git не видит репозиторий.** Проверь приглашение и вход в GitHub. При использовании GitHub CLI выполни `gh auth login` и `gh auth setup-git`. Не добавляй токены в URL.
-- **Несовместимый формат Git.** Для новой игры init определяет формат по источнику. У существующей игры и подмодуля он должен совпадать. Проверь `git rev-parse --show-object-format`. Сохрани историю и создай отдельный совместимый проект перед переносом исходников.
-- **Studio не найдена.** Открой игру и проверь [настройку MCP](https://create.roblox.com/docs/studio/mcp). На Windows используется %LOCALAPPDATA%/Roblox/mcp.bat, на Mac — StudioMCP из приложения. Для нестандартной установки задай ROBLOXSET_MCP полным путём к запускателю.
+- **Studio не найдена.** Открой игру и проверь [настройку MCP](https://create.roblox.com/docs/studio/mcp).
 - **Нехватка памяти изображений.** Закрой лишние превью и попробуй `--size 64`.
 - **Своя версия пакета в общей папке.** Укажи новый ROBLOXSET_HOME. Установщик не перезаписывает неизвестные каталоги.
 
@@ -154,15 +208,7 @@ python3 tools/robloxset/robloxset import animation SwordHeavy --client --play
 
 Режим постоянной загрузки экспериментальный. Он требует опубликованной тестовой игры, прав владельца, разрешений Studio MCP `asset:read` и `asset:write` и одобренных каталогов с исходниками. Укажи каталог нужной категории в настройках загрузки Studio. Используй только собственные ресурсы или материалы с подходящей лицензией. Не включай распространение.
 
-**Эти команды создают постоянные ресурсы в Roblox.** Используй их только для нужных объектов. Подставь ID сессии из list_roblox_studios вместо STUDIO_ID и действительный ID владельца вместо USER_ID. Для группы замени userId:USER_ID на groupId:GROUP_ID. Нужен режим Edit.
-
-```bash
-python3 tools/robloxset/robloxset place PineTree_03 --slot pine --at -4 0 1 --studio STUDIO_ID --upload userId:USER_ID
-python3 tools/robloxset/robloxset import material bark_cedar_003 --studio STUDIO_ID --upload userId:USER_ID
-python3 tools/robloxset/robloxset import sky clear_day_azure_000 --studio STUDIO_ID --upload userId:USER_ID
-python3 tools/robloxset/robloxset import animation SwordHeavy --studio STUDIO_ID --upload userId:USER_ID
-python3 tools/robloxset/robloxset import vfx IceBall --studio STUDIO_ID --upload userId:USER_ID
-```
+Используй `--files` вместо `--export FILE` для получения имён и путей. Проверь владельца опубликованной игры, get_permissions и разрешённые папки. Только по явному запросу загружай файлы через штатный MCP Codex по [rs-assets](skills/rs-assets/SKILL.md). Локальный `receipt OWNER FILE` читает журнал imports.db. Он ничего не отправляет.
 
 [Roblox Assets API](https://create.roblox.com/docs/cloud/guides/usage-assets) выдаёт ID загруженным файлам. Составные ресурсы собираются в Studio.
 
@@ -174,7 +220,7 @@ python3 tools/robloxset/robloxset import vfx IceBall --studio STUDIO_ID --upload
 | Анимация | Один Animation ID в Animation.AnimationId, объект в ReplicatedStorage |
 | VFX | Два или три Image ID в текстурах эмиттеров в зависимости от эффекта |
 
-У четырёх последних категорий атрибут AssetIds хранит соответствие названий и ID. После вставки проверь сцену и **сохрани её в Studio**. Можно добавить `--save` к команде загрузки для сохранения всего текущего place, включая другие изменения. Сохранение не заменяет публикацию версии игры. После повторного открытия проверь URI и отображение контента на клиенте.
+У четырёх последних категорий атрибут AssetIds хранит соответствие названий и ID. После вставки проверь сцену и **сохрани её в Studio**. По запросу Codex сохраняет весь place через save_place. Сохранение не заменяет публикацию версии игры. После повторного открытия проверь URI и отображение контента на клиенте.
 
 Файл imports.db в общей папке хранит состояние операции по владельцу и SHA-256 исходника. Если модерация ещё идёт, повтори команду позже. Одобренные файлы используются повторно. При неопределённом ответе проверь Creator Dashboard до следующей попытки. Частичная загрузка может оставить активные ресурсы даже при ошибке сборки сцены. Превью не заменит постоянный объект в том же слоте.
 

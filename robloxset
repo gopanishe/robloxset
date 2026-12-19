@@ -4,7 +4,6 @@ import hashlib
 import json
 import os
 import platform
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -12,43 +11,20 @@ import zipfile
 from pathlib import Path
 
 sys.dont_write_bytecode = True
+RUNTIME = Path(__file__).resolve().parent / "runtime"
+sys.path.insert(0, str(RUNTIME))
 import catalog
 import workflow
+import vaultsync
 
 ROOT = Path(__file__).resolve().parent
 KIT = Path(os.environ.get("ROBLOXSET_HOME", "~/RobloxStudioKit")).expanduser().resolve()
 VAULT = KIT / "lih" / "LihFolk Vault V2"
 ASSETS = KIT / "assets"
-MODULE = Path("tools/robloxset")
+PROJECT = Path(".robloxset.json")
+VERSIONS = {"robloxset": 1, "assetPack": "2.5.0"}
 WIN = sys.platform == "win32"
 LOCAL = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData/Local"))
-
-
-def find_mcp():
-    if os.getenv("ROBLOXSET_MCP"):
-        return Path(os.environ["ROBLOXSET_MCP"])
-    if WIN:
-        if (LOCAL / "Roblox/mcp.bat").exists():
-            return LOCAL / "Roblox/mcp.bat"
-        paths = list((LOCAL / "Roblox/Versions").glob("*/StudioMCP.exe"))
-        return max(
-            paths,
-            key=lambda p: p.stat().st_mtime,
-            default=LOCAL / "Roblox/StudioMCP.exe",
-        )
-    return Path(
-        shutil.which("StudioMCP")
-        or "/Applications/RobloxStudio.app/Contents/MacOS/StudioMCP"
-    )
-
-
-MCP = find_mcp()
-
-
-def mcp_args():
-    if MCP.suffix.lower() == ".bat":
-        return ["cmd.exe", "/d", "/c", str(MCP)]
-    return [str(MCP)]
 
 
 def binary(name):
@@ -112,7 +88,9 @@ def binaries():
     key = system + "-" + arch
     if key == "windows-aarch64":
         key = "windows-x86_64"
-    tools = json.loads((ROOT / "toolchains.json").read_text(encoding="utf-8")).get(key)
+    tools = json.loads((RUNTIME / "toolchains.json").read_text(encoding="utf-8")).get(
+        key
+    )
     if not tools:
         raise SystemExit(f"Unsupported platform {key}. See toolchains.json")
     (KIT / "bin").mkdir(exist_ok=True)
@@ -144,35 +122,16 @@ def binaries():
         run(target, "--version")
 
 
+def setup_vault():
+    repo, rev = PACKS["lih"]
+    vaultsync.update(KIT, rev, f"https://github.com/{repo}.git")
+    vaultsync.sources(KIT, rev, install=True)
+
+
 def install(lite=False):
     KIT.mkdir(parents=True, exist_ok=True)
     print("Shared library:", KIT, flush=True)
-    for key, (repo, rev) in PACKS.items():
-        print("Checking", repo, flush=True)
-        path = KIT / key
-        if not path.exists():
-            run("git", "init", "-q", path)
-            run(
-                "git",
-                "-C",
-                path,
-                "remote",
-                "add",
-                "origin",
-                f"https://github.com/{repo}.git",
-            )
-        if not (path / ".git").is_dir():
-            raise SystemExit(f"Unexpected path {path}")
-        if subprocess.call(
-            ["git", "-C", path, "rev-parse", "--verify", "-q", "HEAD"],
-            stdout=subprocess.DEVNULL,
-        ):
-            run("git", "-C", path, "fetch", "--depth=1", "origin", rev)
-            run("git", "-C", path, "checkout", "--detach", rev)
-        if output("git", "-C", path, "rev-parse", "HEAD") != rev:
-            raise SystemExit(
-                f"Unexpected revision in {path}. Set ROBLOXSET_HOME to a fresh directory."
-            )
+    setup_vault()
     binaries()
     if not lite:
         png_module()
@@ -207,21 +166,23 @@ def assets():
 
 
 def routes():
+    sources = vaultsync.sources(KIT, PACKS["lih"][1])
     table = {}
     seen = set()
-    for line in (ROOT / "routes.txt").read_text(encoding="utf-8").splitlines():
-        key, title, refs, links, rule = line.split("|")
+    for key, (title, refs, links, rule, _, _) in workflow.SKILLS.items():
         files = []
         for ref in refs.split():
             folder = (
-                ROOT / "references/lihfolk" / ref[1:]
+                sources / ref[1:]
                 if ref.startswith("+")
-                else ROOT / "references/ash" / ("roblox-" + ref)
+                else ROOT
+                / "references/ash"
+                / (ref[1:] if ref.startswith("@") else "roblox-" + ref)
             )
-            if ref in seen or key in table:
+            if ref in seen:
                 raise SystemExit("Duplicate route or reference: " + ref)
             seen.add(ref)
-            files.append(folder / "source.md")
+            files.append(folder / ("SKILL.md" if ref.startswith("+") else "source.md"))
         table[key] = (title, files, links.split(), rule)
     for title, files, links, rule in table.values():
         for link in links:
@@ -230,7 +191,10 @@ def routes():
     return table
 
 
-def guide(keys):
+RUBRICS = "animation material model sky system tutorial ui vfx world".split()
+
+
+def guide(keys, full=False, section=None, rubric=None):
     table = routes()
     if not keys:
         for k, v in table.items():
@@ -241,9 +205,68 @@ def guide(keys):
         title, files, links, rule = table[key]
         print("rs-" + key, title, rule, sep="\n")
         print(ROOT / "skills" / ("rs-" + key) / "SKILL.md")
+        note = workflow.topics()[key][0]
+        if (VAULT / note).is_file():
+            print(VAULT / note)
+            print(workflow.note_link(VAULT, note))
+        else:
+            print("Отсутствует заметка Vault V2", note)
         print("Справочники по порядку, только для нужной темы:")
-        for f in files:
+        extra = []
+        for parent in workflow.SKILLS[key][-1].split():
+            extra.append(ROOT / "skills" / ("rs-" + parent) / "SKILL.md")
+            extra.extend(table[parent][1])
+        quality = vaultsync.sources(KIT, PACKS["lih"][1]) / "quality-score"
+        if key == "quality":
+            for area in [rubric] if rubric else RUBRICS:
+                path = quality / "rubrics" / (area + ".md")
+                if rubric:
+                    print(path.read_text(encoding="utf-8"))
+                else:
+                    print(path)
+            if rubric:
+                continue
+        for area in {
+            "visual": ["world"],
+            "systems": ["system"],
+            "ux": ["tutorial"],
+            "figma": ["ui"],
+        }.get(key, [key]):
+            for group in ("recipes", "rubrics"):
+                path = quality / group / (area + ".md")
+                if path.is_file():
+                    extra.append(path)
+        if key == "animation":
+            extra.extend(
+                [
+                    ROOT / "references/ash/roblox-animation-audio-feedback/source.md",
+                    *(
+                        VAULT / "08 Animation/01 Fundamentals" / (n + ".md")
+                        for n in (
+                            "Rigs and Joints",
+                            "Playback, Priorities and Blending",
+                            "Replication and Ownership",
+                        )
+                    ),
+                ]
+            )
+        for f in [*files, *extra, VAULT / note]:
             print(f)
+            if full or section:
+                text = f.read_text(encoding="utf-8")
+                if full:
+                    print(text)
+                else:
+                    import re
+
+                    blocks = re.split(r"(?m)(?=^#{1,6} )", text)
+                    for block in blocks:
+                        heading = block.partition("\n")[0]
+                        if heading.startswith("#"):
+                            if section == "?":
+                                print(heading)
+                            elif section.casefold() in heading.casefold():
+                                print(block)
         if links:
             print("Смежные темы:", workflow.tags(" ".join(links)))
 
@@ -255,45 +278,69 @@ def search(words):
 
 
 def configure():
-    if MCP.exists() and shutil.which("codex"):
-        if str(MCP) not in output("codex", "mcp", "list") and subprocess.call(
-            ["codex", "mcp", "get", "roblox-studio"],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        ):
-            run("codex", "mcp", "add", "roblox-studio", "--", *mcp_args())
     rojo = binary("rojo")
     plugins = (
         LOCAL / "Roblox/Plugins" if WIN else Path.home() / "Documents/Roblox/Plugins"
     )
-    if rojo.exists() and MCP.exists() and not any(plugins.glob("*[Rr]ojo*")):
+    if rojo.exists() and plugins.parent.is_dir() and not any(plugins.glob("*[Rr]ojo*")):
         run(rojo, "plugin", "install")
 
 
-def doctor():
+def doctor(lite=False):
     checks = {
         "Vault": VAULT / "_tools/vault.py",
         "Assets": ASSETS / "INDEX.md",
-        "StudioMCP": MCP,
-        "Project": MODULE / "ROUTER.md",
-        "Codex": Path(".agents/skills/rs-director/SKILL.md"),
+        "Router": ROOT / "ROUTER.md",
+        "Project": PROJECT,
+        "Codex": ROOT / "skills/rs-director/SKILL.md",
     }
     checks["PNG reader"] = KIT / "pypng.whl"
     checks["Types"] = KIT / "globalTypes.d.luau"
     checks["Catalog"] = KIT / "catalog.db"
-    registered = shutil.which("codex") and str(MCP) in output("codex", "mcp", "list")
-    print(
-        "OK" if registered else "MISSING",
-        "MCP registration (live connection not tested)",
-    )
+    optional = ("Assets", "PNG reader", "Catalog")
+    if lite or not any(checks[k].exists() for k in ("Assets", "Catalog")):
+        for key in optional:
+            print("OPTIONAL", key, checks.pop(key))
+    print("Studio через Codex — проверь list_roblox_studios в подключённом MCP.")
     for name in ("rojo", "selene", "stylua", "luau-lsp"):
         checks[name] = binary(name)
     for name, path in checks.items():
         print("OK" if path.is_file() else "MISSING", name, path)
     table = routes()
     files = [f for _, refs, _, _ in table.values() for f in refs]
-    files.extend(Path(".agents/skills") / ("rs-" + k) / "SKILL.md" for k in table)
-    missing = [str(f) for f in files if not f.exists()]
+    files.extend(ROOT / "skills" / ("rs-" + k) / "SKILL.md" for k in table)
+    files.extend(VAULT / note for note, _ in workflow.topics().values())
+    files.extend(VAULT / row[2] for row in workflow.WORLD)
+    sources = vaultsync.sources(KIT, PACKS["lih"][1])
+    files.extend(sources / "quality-score/rubrics" / (k + ".md") for k in RUBRICS)
+    files.extend(
+        sources / "quality-score/recipes" / (k + ".md")
+        for k in ("ui", "world", "model", "system", "animation", "vfx")
+    )
+    files.extend(
+        sources / f
+        for f in (
+            "lihfolk-figma/tools/figma_to_roblox.py",
+            "lihfolk-figma/tools/sample/settings_panel.json",
+            "lihfolk-ui/src/LihFolkUITheme.luau",
+            "lihfolk-ui/examples/ShopMenu.client.luau",
+            "lihfolk-vfx/src/LihFolkVFX.luau",
+            "lihfolk-sfx/src/LihFolkSFX.luau",
+            "lihfolk-worldbuilding/src/LihFolkWorld.luau",
+        )
+    )
+    files.extend(
+        sources / "lihfolk-systems/src/Server" / (n + ".luau")
+        for n in "Inventory Currency Shop DailyRewards Receipts Policy Quests Codes Leaderboard PlayerData Rewards".split()
+    )
+    files.extend(
+        sources / "lihfolk-systems/src/Shared" / (k + ".luau")
+        for k in ("Net", "Signal", "RateLimit", "Odds")
+    )
+    if PROJECT.is_file() and json.loads(PROJECT.read_text(encoding="utf-8")) != VERSIONS:
+        print("Версии проекта отличаются от установки:", VERSIONS, file=sys.stderr)
+    missing = [str(f) for f in files if not f.is_file()]
+    missing.extend(vaultsync.broken_links(Path.cwd()))
     print(
         len(table),
         "routes,",
@@ -303,25 +350,9 @@ def doctor():
         "missing",
         *missing,
     )
-    if not MCP.is_file():
-        print(
-            "Studio unavailable. Set ROBLOXSET_MCP to its MCP launcher. Linux can use check, serve and the catalogue."
-        )
-    if not registered:
-        print(
-            "Install Codex CLI and run install to register Studio, or use the standalone CLI."
-        )
-    if not checks["Assets"].is_file():
+    if not (ASSETS / "INDEX.md").is_file():
         print("Run install without --lite to download the library.")
-    if (
-        missing
-        or (not registered and sys.platform != "linux")
-        or not all(
-            p.is_file()
-            for name, p in checks.items()
-            if not (sys.platform == "linux" and name == "StudioMCP")
-        )
-    ):
+    if missing or not all(p.is_file() for p in checks.values()):
         sys.exit(1)
 
 
@@ -330,6 +361,7 @@ def scaffold():
         p.name
         not in {
             ".git",
+            ".robloxset.json",
             ".gitmodules",
             ".gitignore",
             ".agents",
@@ -367,12 +399,8 @@ def attach(dest):
     dest.mkdir(parents=True, exist_ok=True)
     os.chdir(dest)
     for path in (
-        "tools",
-        MODULE,
+        PROJECT,
         "AGENTS.md",
-        ".agents",
-        ".agents/skills",
-        ".agents/skills/rs-director",
         "docs",
         "docs/roblox",
     ):
@@ -388,77 +416,46 @@ def attach(dest):
             == 0
         ):
             raise SystemExit("Choose repository root")
-        source = (
-            output("git", "-C", ROOT, "remote", "get-url", "origin")
-            if "origin" in output("git", "-C", ROOT, "remote").split()
-            else ROOT
-        )
-        head = output("git", "ls-remote", "--exit-code", source, "HEAD").split()[0]
-        fmt = {40: "sha1", 64: "sha256"}[len(head)]
-        run("git", "init", "-q", "--object-format=" + fmt)
-    if output("git", "ls-files", "--stage", "--", MODULE).startswith("160000 "):
-        url = output(
-            "git",
-            "config",
-            "-f",
-            ".gitmodules",
-            "--get",
-            "submodule.tools/robloxset.url",
-        )
-        if (MODULE / ".git").exists():
-            pass
-        elif url == str(ROOT):
-            run(
-                "git",
-                "-c",
-                "protocol.file.allow=always",
-                "submodule",
-                "update",
-                "--init",
-                "--",
-                MODULE,
-            )
-        else:
-            run("git", "submodule", "update", "--init", "--", MODULE)
-    else:
-        origin = (
-            output("git", "-C", ROOT, "remote", "get-url", "origin")
-            if "origin" in output("git", "-C", ROOT, "remote").split()
-            else ""
-        )
-        if origin.startswith(("https://", "git@", "ssh://")):
-            run("git", "submodule", "add", origin, MODULE)
-        else:
-            run(
-                "git",
-                "-c",
-                "protocol.file.allow=always",
-                "submodule",
-                "add",
-                "--",
-                ROOT,
-                MODULE,
-            )
-    if not (MODULE / "ROUTER.md").exists():
-        raise SystemExit("Wrong submodule")
+        run("git", "init", "-q")
+    if not PROJECT.exists():
+        PROJECT.write_text(json.dumps(VERSIONS, indent=2) + "\n", encoding="utf-8")
     agents = Path("AGENTS.md")
-    if not agents.exists() or "tools/robloxset/ROUTER.md" not in agents.read_text(
-        encoding="utf-8"
-    ):
-        with agents.open("a", encoding="utf-8") as out:
-            out.write(
-                "\n## Roblox\nДля Roblox прочитай tools/robloxset/ROUTER.md. Если файл отсутствует, инициализируй подмодуль tools/robloxset.\n"
-            )
-    memory = Path("docs/roblox/CURRENT_STATE.md")
-    memory.parent.mkdir(parents=True, exist_ok=True)
-    if not memory.exists() and not memory.is_symlink():
-        memory.write_text(
-            "# Состояние игры\n\n## Проверено\n\n## Открытые вопросы\n\n## Следующий шаг\n",
-            encoding="utf-8",
-        )
+    old = agents.read_text(encoding="utf-8") if agents.exists() else ""
+    prompt = "Для Roblox выполни `robloxset router` и следуй инструкциям. Навыки доступны через `robloxset guide KEY`."
+    text = old.replace(
+        "Для Roblox прочитай tools/robloxset/ROUTER.md. Если файл отсутствует, инициализируй подмодуль tools/robloxset.",
+        prompt,
+    )
+    if prompt not in text:
+        text += "\n## Roblox\n" + prompt + "\n"
+    if text != old:
+        agents.write_text(text, encoding="utf-8")
     scaffold()
-    workflow.sync(MODULE)
+    import maps
+
+    maps.memory()
+    if output("git", "ls-files", "--stage", "--", "tools/robloxset").startswith("160000 "):
+        print("Старый подмодуль сохранён. Проверь локальные изменения перед git rm tools/robloxset.")
     run("git", "status", "--short")
+
+
+def register():
+    directory = Path.home() / ".local/bin"
+    directory.mkdir(parents=True, exist_ok=True)
+    target = ROOT / "robloxset"
+    launcher = directory / ("robloxset.cmd" if WIN else "robloxset")
+    if WIN:
+        content = f'@echo off\npy -3 "{target}" %*\n'
+        if not launcher.exists():
+            with launcher.open("x", encoding="utf-8") as file:
+                file.write(content)
+        elif launcher.read_text(encoding="utf-8") != content:
+            raise SystemExit(f"Launcher already exists: {launcher}")
+    elif launcher.resolve() != target:
+        launcher.symlink_to(target)
+    print("CLI:", launcher)
+    if str(directory) not in os.get_exec_path():
+        print("Добавь в PATH:", directory)
 
 
 def main():
@@ -472,10 +469,22 @@ def main():
     ):
         if not (ASSETS / "INDEX.md").exists():
             install()
+    if sys.argv[1:2] == ["vault-refresh"]:
+        setup_vault()
+        vaultsync.portal(VAULT, ROOT)
+        print(VAULT / "Robloxset/Старт.md")
+        return
+    if sys.argv[1:2] == ["map"]:
+        import maps
+
+        maps.main(sys.argv[2:])
+        return
     if sys.argv[1:2] == ["brief"]:
         import brief
 
-        return brief.main(sys.argv[2:], ROOT, KIT, VAULT, routes())
+        return brief.main(
+            sys.argv[2:], vaultsync.sources(KIT, PACKS["lih"][1]), KIT, VAULT, routes()
+        )
     if sys.argv[1:2] == ["skills"]:
         for key, (title, *_) in routes().items():
             if all(
@@ -484,8 +493,11 @@ def main():
             ):
                 print("rs-" + key, title)
         return
+    if sys.argv[1:2] == ["board"]:
+        return workflow.board(VAULT, routes())
     if sys.argv[1:2] == ["next"]:
-        print("План — ROADMAP.md")
+        action, keys = workflow.current()
+        print("Дальше —", action, workflow.tags(keys))
         return
     if sys.argv[1:2] == ["roadmap"]:
         path = Path("ROADMAP.md")
@@ -494,20 +506,28 @@ def main():
     if sys.argv[1:2] == ["import"]:
         import library
 
-        return library.main(sys.argv[2:], ASSETS, SHA, MCP, png_module)
+        return library.main(sys.argv[2:], ASSETS, SHA, png_module)
+    if sys.argv[1:2] == ["receipt"]:
+        import placement
+
+        return placement.receipt(sys.argv[2:], KIT / "imports.db")
     if sys.argv[1:2] == ["place"]:
         import placement
 
-        return placement.main(sys.argv[2:], ASSETS, SHA, MCP)
+        return placement.main(sys.argv[2:], ASSETS, SHA)
     parser = argparse.ArgumentParser(
         description="Robloxset • Codex + Roblox Studio",
-        epilog="Start: python robloxset init MyGame | Search: assets tree | Studio: place --help or import --help | Diagnose: doctor",
+        epilog="Start: python3 robloxset install | robloxset init MyGame | Search: assets tree | Studio: place --help or import --help | Diagnose: doctor",
     )
     parser.add_argument(
         "command",
         choices=[
+            "router",
+            "receipt",
             "place",
             "next",
+            "board",
+            "map",
             "roadmap",
             "brief",
             "skills",
@@ -518,6 +538,7 @@ def main():
             "doctor",
             "guide",
             "vault",
+            "vault-refresh",
             "assets",
             "gallery",
             "check",
@@ -525,51 +546,42 @@ def main():
         ],
     )
     parser.add_argument("args", nargs="*")
+    parser.add_argument(
+        "--full", action="store_true", help="Include complete source material for guide"
+    )
+    parser.add_argument("--rubric", choices=RUBRICS)
+    parser.add_argument("--section", help="Heading substring or ? for headings")
     parser.add_argument("--lite", action="store_true", help="skip assets")
     parser.add_argument(
         "--no-studio",
         action="store_true",
-        help="skip global MCP and Studio plugin setup",
+        help="skip Rojo plugin setup",
     )
     if len(sys.argv) == 1:
         parser.print_help()
         return
     a = parser.parse_args()
     cmd = a.command
-    if cmd in ("install", "init"):
-        if cmd == "init" and len(a.args) != 1:
-            parser.error("init PATH")
+    if cmd == "router":
+        print((ROOT / "ROUTER.md").read_text(encoding="utf-8"))
+    elif cmd == "init":
+        if len(a.args) > 1:
+            parser.error("init [PATH]")
+        attach(Path(a.args[0] if a.args else ".").resolve())
+    elif cmd == "install":
         install(a.lite)
+        register()
         if not a.no_studio:
             configure()
-        if cmd == "install" and MODULE.resolve() == ROOT:
-            workflow.sync(MODULE)
-        if cmd == "init":
-            attach(Path(a.args[0]).resolve())
-            print("Открой папку игры в новой сессии Codex.")
     elif cmd == "update":
-        if output("git", "-C", MODULE, "status", "--porcelain"):
-            raise SystemExit("Dirty submodule")
-        origin = output("git", "-C", MODULE, "remote", "get-url", "origin")
-        if origin == str(ROOT):
-            run(
-                "git",
-                "-c",
-                "protocol.file.allow=always",
-                "submodule",
-                "update",
-                "--remote",
-                "--",
-                MODULE,
-            )
-        else:
-            run("git", "submodule", "update", "--remote", "--", MODULE)
-        run(sys.executable, MODULE / "robloxset", "install", *sys.argv[2:])
-        run("git", "diff", "--submodule", "--", MODULE)
+        if output("git", "-C", ROOT, "status", "--porcelain"):
+            raise SystemExit(f"Сохрани изменения в {ROOT} перед обновлением")
+        run("git", "-C", ROOT, "pull", "--ff-only")
+        run(sys.executable, ROOT / "robloxset", "install", *sys.argv[2:])
     elif cmd == "doctor":
-        doctor()
+        doctor(a.lite)
     elif cmd == "guide":
-        guide(a.args)
+        guide(a.args, a.full, a.section, a.rubric)
     elif cmd == "vault":
         run(sys.executable, VAULT / "_tools/vault.py", " ".join(a.args))
     elif cmd == "gallery":
@@ -621,5 +633,8 @@ if __name__ == "__main__":
     except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as err:
         sys.exit(f"Robloxset: {err}. Check install, doctor and Studio connection.")
     finally:
-        if command != "serve" or failed:
+        if (
+            command not in ("receipt", "serve", "next", "board", "map", "vault-refresh")
+            or failed
+        ):
             workflow.show(command, sys.argv[2:], failed)
