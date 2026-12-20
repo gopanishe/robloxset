@@ -140,6 +140,10 @@ robloxset doctor
 4. Создаст поисковый индекс SQLite и gallery.html. Для просмотра открой этот файл в браузере. Режим --lite пропускает библиотеку и галерею. Уже установленные наборы сохраняются. Общая папка — `RobloxStudioKit` в домашнем каталоге. Для другого диска заранее задай `ROBLOXSET_HOME` и используй его во всех сессиях.
 3. При наличии Studio поставит отсутствующий плагин Rojo. Настройки MCP в Codex остаются без изменений. Можно пропустить настройку флагом `--no-studio`. Флаг `--lite` пропускает ассеты. Поиск и импорт сами загрузку не запускают.
 
+### Навыки в Codex CLI
+
+Обычные `install` и `update` копируют навыки в `~/.agents/skills`. Флаг `--local` пропускает этот шаг. Для установки только навыков из корня репозитория запусти `py -3 robloxset install-skills` на Windows или `python3 robloxset install-skills` на macOS и Linux. Перезапусти Codex CLI и введи `$rs-`. Команда `robloxset doctor` сравнивает установленные файлы с исходниками. Личные правки сохраняются.
+
 ### Загрузка без агента
 
 На Windows дважды щёлкни [DownloadAssets.cmd](DownloadAssets.cmd) или выполни в PowerShell из папки исходников `py -3 .\robloxset download-assets`. Журнал по умолчанию находится в `%USERPROFILE%\RobloxStudioKit\download-assets.log`. После запуска окно можно закрыть.

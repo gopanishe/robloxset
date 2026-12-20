@@ -324,14 +324,43 @@ def configure():
         run(rojo, "plugin", "install")
 
 
+def codex_skills(sync=False):
+    target = Path.home().resolve() / ".agents" / "skills"
+    manifest = KIT / "robloxset-state" / "codex-skills.json"
+    hashes = vaultsync.load(manifest) if sync else {}
+    missing = []
+    for key in workflow.SKILLS:
+        name = "rs-" + key
+        data = (ROOT / "skills" / name / "SKILL.md").read_bytes()
+        dest = target / name / "SKILL.md"
+        current = dest.read_bytes() if dest.is_file() else None
+        if data == current:
+            continue
+        if sync and (current is None or vaultsync.digest(current) == hashes.get(name)):
+            vaultsync.write(dest, data)
+            hashes[name] = vaultsync.digest(data)
+        else:
+            missing.append(name)
+    if sync:
+        vaultsync.save(manifest, hashes)
+    total = len(workflow.SKILLS)
+    print(f"Codex CLI: {total - len(missing)}/{total} {target}")
+    if missing:
+        if sync:
+            print("Сохранены отличающиеся файлы:", ", ".join(missing))
+        else:
+            print("Для установки навыков Codex CLI выполни robloxset install-skills")
+
+
 def doctor(lite=False):
     checks = {
         "Vault": VAULT / "_tools/vault.py",
         "Assets": ASSETS / "INDEX.md",
         "Router": ROOT / "ROUTER.md",
         "Project": PROJECT,
-        "Codex": ROOT / "skills/rs-director/SKILL.md",
+        "Skill sources": ROOT / "skills/rs-director/SKILL.md",
     }
+    codex_skills()
     checks["PNG reader"] = KIT / "pypng.whl"
     checks["Types"] = KIT / "globalTypes.d.luau"
     checks["Catalog"] = KIT / "catalog.db"
@@ -608,6 +637,7 @@ def main():
             "init",
             "install",
             "download-assets",
+            "install-skills",
             "update",
             "doctor",
             "guide",
@@ -648,10 +678,13 @@ def main():
         install(a.lite, a.wait_assets)
         if not a.local:
             register()
+            codex_skills(sync=True)
             if not a.no_studio:
                 configure()
         print("Основные инструменты установлены.", "Ассеты пропущены." if a.lite else "")
         onboarding()
+    elif cmd == "install-skills":
+        codex_skills(sync=True)
     elif cmd == "download-assets":
         download_assets(background=not a.wait_assets)
     elif cmd == "update":
