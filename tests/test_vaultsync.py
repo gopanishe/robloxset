@@ -9,6 +9,24 @@ class VaultTests(unittest.TestCase):
         self.kit = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.vault = self.kit / "lih" / v.NAME
 
+    def test_install_refreshes_portal(self):
+        import runpy
+        from unittest.mock import patch
+
+        root = Path(__file__).resolve().parents[1]
+        cli = runpy.run_path(str(root / "robloxset"))
+        with (
+            patch.dict(cli["install"].__globals__, KIT=self.kit, VAULT=self.vault,
+                       binaries=lambda: None),
+            patch.object(v, "update"),
+            patch.object(v, "sources"),
+            patch("builtins.print"),
+        ):
+            cli["install"](lite=True)
+        portal = self.vault / "Robloxset"
+        self.assertTrue((portal / "Старт.md").is_file())
+        self.assertTrue((portal / "Навыки/rs-assets.md").is_file())
+
     def test_upstream(self):
         entries = [
             (Path(key), b"old")
