@@ -1,8 +1,10 @@
-# Robloxset · 58 навыков
+# Robloxset · 60 навыков
 
 [Этапы и материалы Vault V2](../Маршрут.md)
 
-## Навыки и переходы
+Стрелки показывают смежные темы. Агент сам выбирает навыки по запросу и состоянию проекта.
+
+## Навыки и связи
 
 - [rs-director](rs-director/SKILL.md) — Управление разработкой Roblox и продолжение проекта → [rs-idea](rs-idea/SKILL.md), [rs-plan](rs-plan/SKILL.md), [rs-project-audit](rs-project-audit/SKILL.md), [rs-research](rs-research/SKILL.md)
 - [rs-idea](rs-idea/SKILL.md) — Концепция, жанр и игровой цикл → [rs-prd](rs-prd/SKILL.md)
@@ -15,10 +17,10 @@
 - [rs-studio](rs-studio/SKILL.md) — Редактирование и запуск Studio → [rs-qa](rs-qa/SKILL.md)
 - [rs-memory](rs-memory/SKILL.md) — Локальная память игры → [rs-director](rs-director/SKILL.md), [rs-plan](rs-plan/SKILL.md)
 - [rs-art](rs-art/SKILL.md) — Художественное направление карты → [rs-world](rs-world/SKILL.md), [rs-visual](rs-visual/SKILL.md)
-- [rs-world](rs-world/SKILL.md) — Планировка уровня и окружение → [rs-art](rs-art/SKILL.md), [rs-procedural](rs-procedural/SKILL.md), [rs-visual](rs-visual/SKILL.md), [rs-physics](rs-physics/SKILL.md), [rs-camera](rs-camera/SKILL.md)
+- [rs-world](rs-world/SKILL.md) — Планировка уровня и окружение → [rs-art](rs-art/SKILL.md), [rs-procedural](rs-procedural/SKILL.md), [rs-visual](rs-visual/SKILL.md), [rs-physics](rs-physics/SKILL.md), [rs-camera](rs-camera/SKILL.md), [rs-map-builder](rs-map-builder/SKILL.md)
 - [rs-procedural](rs-procedural/SKILL.md) — Процедурная сборка карт и модулей → [rs-world](rs-world/SKILL.md), [rs-visual](rs-visual/SKILL.md), [rs-qa](rs-qa/SKILL.md)
 - [rs-assets](rs-assets/SKILL.md) — Каталог и импорт ресурсов → [rs-model](rs-model/SKILL.md), [rs-visual](rs-visual/SKILL.md)
-- [rs-model](rs-model/SKILL.md) — Создание модели в Blender → [rs-visual](rs-visual/SKILL.md)
+- [rs-model](rs-model/SKILL.md) — Создание модели в Blender → [rs-visual](rs-visual/SKILL.md), [rs-stud-voxel](rs-stud-voxel/SKILL.md)
 - [rs-systems](rs-systems/SKILL.md) — Новая механика и готовые модули → [rs-network](rs-network/SKILL.md), [rs-data](rs-data/SKILL.md), [rs-qa](rs-qa/SKILL.md), [rs-npc](rs-npc/SKILL.md), [rs-movement](rs-movement/SKILL.md), [rs-rounds](rs-rounds/SKILL.md), [rs-inventory](rs-inventory/SKILL.md)
 - [rs-combat](rs-combat/SKILL.md) — Бой и урон → [rs-network](rs-network/SKILL.md), [rs-feedback](rs-feedback/SKILL.md), [rs-qa](rs-qa/SKILL.md)
 - [rs-progression](rs-progression/SKILL.md) — Квесты и прогресс → [rs-economy](rs-economy/SKILL.md), [rs-data](rs-data/SKILL.md), [rs-quests](rs-quests/SKILL.md), [rs-leaderboard](rs-leaderboard/SKILL.md)
@@ -62,3 +64,5 @@
 - [rs-thumbnail](rs-thumbnail/SKILL.md) — Превью, композиция обложек и CTR → [rs-marketing](rs-marketing/SKILL.md), [rs-analytics](rs-analytics/SKILL.md)
 - [rs-branding](rs-branding/SKILL.md) — Название, логотип, иконка игры и визуальная идентичность → [rs-thumbnail](rs-thumbnail/SKILL.md), [rs-localization](rs-localization/SKILL.md)
 - [rs-localization](rs-localization/SKILL.md) — Локализация, перевод и доступность игровых текстов → [rs-ui](rs-ui/SKILL.md), [rs-qa](rs-qa/SKILL.md)
+- [rs-map-builder](rs-map-builder/SKILL.md) — Blender Map Builder · карты, окружение и экспорт GLB → [rs-world](rs-world/SKILL.md), [rs-art](rs-art/SKILL.md), [rs-procedural](rs-procedural/SKILL.md), [rs-assets](rs-assets/SKILL.md), [rs-visual](rs-visual/SKILL.md)
+- [rs-stud-voxel](rs-stud-voxel/SKILL.md) — Blender Stud Voxel · воксельные модели, питомцы, боссы и транспорт → [rs-model](rs-model/SKILL.md), [rs-animation](rs-animation/SKILL.md), [rs-assets](rs-assets/SKILL.md), [rs-visual](rs-visual/SKILL.md)

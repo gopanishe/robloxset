@@ -1,7 +1,6 @@
-"""One project roadmap and a shared next-action policy for CLI and Codex."""
+"""Project state and optional reference material for agents."""
 
 import re
-import sys
 from pathlib import Path
 
 PHASES = [
@@ -76,115 +75,36 @@ GATES = [
     "Разобраны ошибки и отзывы за период. Следующая гипотеза имеет метрику, ответственного и дату проверки.",
 ]
 
-HINTS = {
-    "place": (
-        "Проверь модель с точки спавна, пройди вдоль неё и проверь коллизии.",
-        "world visual",
-    ),
-    "import": (
-        "Проверь ресурс в Playtest. Для временного превью повтори импорт с --client.",
-        "studio qa",
-    ),
-    "assets": (
-        "Сверь масштаб и стиль кандидата с картой и выбери место в сцене.",
-        "assets world",
-    ),
-    "gallery": (
-        "Выбери один комплект по палитре и проверь его в тестовой зоне.",
-        "assets visual",
-    ),
-    "serve": (
-        "Подключи Rojo к открытой игре и проверь соответствие дерева исходникам.",
-        "studio",
-    ),
-    "check": (
-        "Пройди изменённый сценарий в Studio и проверь Output и отказ.",
-        "studio qa",
-    ),
-    "update": (
-        "Выполни robloxset doctor и повтори ключевой игровой сценарий.",
-        "qa",
-    ),
-    "install": ("Открой папку игры в Codex и выполни doctor.", "director studio"),
-}
-
-
 def tags(keys):
     return " ".join("rs-" + k.removeprefix("rs-") for k in keys.split())
 
 
 def roadmap():
-    lines = [
-        "# План разработки",
-        "",
-        "[ ] предстоит · [~] проверено, ждёт решения · [x] принято",
-        "",
-        "## Этапы",
-        "",
-    ]
-    for i, (name, goal, keys) in enumerate(PHASES, 1):
-        lines.append(f"- [ ] {i}. {name} — {goal} ({tags(keys)})")
-    return "\n".join(lines) + "\n\n## Игровые задачи\n"
+    return ("# План разработки\n\n[ ] предстоит · [~] проверено, ждёт решения · [x] принято\n\n"
+            "Добавь свои задачи строками `- [ ] Название`. Для зависимостей используй "
+            "`- [ ] P1 hud after=ore Баланс`. Примеры этапов доступны в robloxset board.\n")
 
 
 def current(path=Path("ROADMAP.md")):
     if not path.is_file():
-        return PHASES[0][1:]
-    rows = re.findall(
-        r"^[ \t]*[-*] \[([ ~xX])\][ \t]+(.+)$", path.read_text(encoding="utf-8"), re.M
-    )
-    if not rows:
-        return (
-            "Сопоставь план с последним тестом и уточни ближайшую задачу.",
-            "director plan",
-        )
-    phases, jobs, states, other = [], [], {}, []
+        return "Нет ROADMAP.md"
+    rows = re.findall(r"^[ \t]*[-*] \[([ ~xX])\][ \t]+(.+)$", path.read_text(encoding="utf-8"), re.M)
+    states, tasks = {}, []
     for status, title in rows:
-        phase = re.match(r"(\d+)\. (.+?) — ", title)
         job = re.fullmatch(r"P(\d+) ([\w-]+)(?: after=([\w,-]+))? (.+)", title)
-        if phase and (int(phase[1]), phase[2]) in [
-            (i, p[0]) for i, p in enumerate(PHASES, 1)
-        ]:
-            if status.lower() != "x":
-                phases.append((int(phase[1]), status, title))
-        elif job:
-            if job[2] in states or not 1 <= int(job[1]) <= len(PHASES):
-                return "Проверь номер этапа и уникальность ID " + job[2], "plan"
+        if job:
+            if job[2] in states or int(job[1]) < 1:
+                raise ValueError("Invalid phase or duplicate ID " + job[2])
             states[job[2]] = status.lower()
-            if status.lower() != "x":
-                jobs.append((int(job[1]), status, job[2], job[3], job[4]))
-        elif status.lower() != "x":
-            other.append((status, title))
-
-    def action(status, title, fallback):
-        if status == "~":
-            return "Сверь результат и критерий приёмки — " + title, "director qa"
-        return title, "" if "rs-" in title else fallback
-
-    number = min((item[0] for item in phases + jobs), default=0)
-    active = [j for j in jobs if j[0] == number]
-    if active:
-        waiting = []
-        for _, status, key, deps, title in active:
-            missing = (
-                [d for d in deps.split(",") if states.get(d) != "x"] if deps else []
-            )
-            if not missing:
-                return action(
-                    status,
-                    f"{PHASES[number - 1][0]} · {key} — {title}",
-                    PHASES[number - 1][2],
-                )
-            waiting.append(key + " ждёт " + ", ".join(missing))
-        return "Проверь зависимости — " + " / ".join(waiting), "triage plan"
-    if other:
-        return action(*other[0], "director plan")
-    if phases:
-        stage, status, title = min(phases)
-        return action(
-            status, title + "\nПроверка перехода — " + GATES[stage - 1], "director plan"
-        )
-    return PHASES[-1][1:]
+        if status.lower() != "x":
+            tasks.append((status, title, job[3] if job else None))
+    lines = []
+    for status, title, deps in tasks:
+        waiting = [d for d in deps.split(",") if states.get(d) != "x"] if deps else []
+        state = "ждёт " + ", ".join(waiting) if waiting else (
+            "ожидает приёмки" if status == "~" else "открыто")
+        lines.append(f"- {title} · {state}")
+    return "\n".join(lines) or "Нет открытых задач"
 
 
 def read_skills():
@@ -200,6 +120,11 @@ def read_skills():
 
 
 SKILLS = read_skills()
+
+
+def pack_name(key):
+    refs = SKILLS[key][1]
+    return refs[1:] if refs.startswith("~") else None
 
 
 def topics():
@@ -225,10 +150,9 @@ WORLD = [
 
 def board(vault, table):
     """Render on demand so project state has only one writable source."""
-    action, keys = current()
-    print("# Robloxset · Рабочий маршрут\n")
+    print("# Robloxset · Справочные этапы и навыки\n")
     if Path("ROADMAP.md").is_file():
-        print("**Дальше**", action, tags(keys))
+        print(current())
         print()
     root = Path(__file__).resolve().parents[1]
     base = "" if Path.cwd() == root else root.as_uri() + "/"
@@ -243,9 +167,9 @@ def board(vault, table):
     import maps
 
     print("## Создание карт\n")
-    print(maps.steps(), "\n")
+    print(maps.steps() + "\n")
     print(
-        f"[Порядок работы]({base}skills/rs-world/SKILL.md) · Критерии оценки — `guide visual`\n"
+        f"[Порядок работы]({base}skills/rs-world/SKILL.md) · Пример рубрики — `guide visual`\n"
     )
     for name, _, note, check in WORLD:
         print(f"- [{name}]({note_link(vault, note)}) — {check}")
@@ -255,74 +179,3 @@ def board(vault, table):
         print(
             f"- [rs-{key}]({base}skills/rs-{key}/SKILL.md) · [{Path(note).stem}]({note_link(vault, note)})"
         )
-
-
-def hint(command, args=(), failed=False):
-    if failed:
-        if command == "place":
-            return "Запиши исходный GLB и точную ошибку. Не заменяй меш примитивами.", "assets debug"
-        if command in ("install", "init", "doctor", "update"):
-            return "Исправь первый сбой настройки и повтори doctor.", "studio director"
-        return "Разбери первую ошибку и повтори тот же сценарий.", "debug qa"
-    if command in ("import", "place") and "--files" in args:
-        return "Проверь владельца и журнал загрузок через receipt.", "assets"
-    if command == "place" and "--export" in args and "--ids" not in args:
-        return (
-            "Выполни Luau в Studio и проверь исходный меш и цвета. Это временное превью, "
-            "сохранение модели не подтверждено.",
-            "studio assets",
-        )
-    if command in ("import", "place") and "--export" in args:
-        return (
-            "Передай подготовленный Luau в execute_luau и проверь результат в Studio.",
-            "studio assets",
-        )
-    if command == "brief" and args:
-        import brief
-
-        selected = [args[i + 1] for i, x in enumerate(args[:-1]) if x == "--topic"]
-        topics = brief.choose(" ".join(args), selected)
-        if not topics:
-            return "Выбери навыки по цели игрока и текущему проекту.", ""
-        if topics == ["director"]:
-            return current()
-        if topics:
-            return brief.WORK[topics[0]], " ".join(topics[:3])
-    if command == "guide" and args:
-        key = args[0].removeprefix("rs-")
-        if key in SKILLS:
-            _, _, links, rule, _, _ = SKILLS[key]
-            return rule, links
-    if command == "assets" and any(
-        w in ("sky", "skies", "vfx", "animations", "materials") for w in args
-    ):
-        return (
-            "Выбери ресурс через import и проверь результат на клиенте.",
-            "assets feedback",
-        )
-    return HINTS[command] if command in HINTS else current()
-
-
-def show(command, args=(), failed=False):
-    action, skills = hint(command, args, failed)
-    sys.stdout.flush()
-    print("Дальше —", action, tags(skills), file=sys.stderr)
-
-
-REQUIRED = {
-    "world": ("art", "assets", "visual"),
-    "procedural": ("world", "assets", "visual"),
-    "ui": ("ux", "mobile", "visual"),
-    "systems": ("network", "qa"),
-    "shop": ("economy", "ui", "qa"),
-}
-
-
-def expand(keys):
-    """Stable transitive closure, even when two skills require each other."""
-    result = list(dict.fromkeys(keys))
-    for key in result:
-        for dep in REQUIRED.get(key, ()):
-            if dep not in result:
-                result.append(dep)
-    return result

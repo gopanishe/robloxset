@@ -11,11 +11,47 @@ KINDS = {
     "animation": "Animations",
     "vfx": "VFX",
 }
+# Explicit legacy presets. Custom recipes never infer behavior from texture names.
 EFFECTS = {
     "CrescentDouble": (["flip_crescent_4x4", "flip_crescent_ink_4x4"], [183, 109, 255]),
     "IceBall": (["glow_soft", "frost_ring", "shard_A"], [103, 214, 255]),
     "SlashSweep": (["flip_crescent_4x4", "spark_streak"], [47, 255, 203]),
 }
+
+
+def preset(name):
+    textures, color = EFFECTS[name]
+    result = {}
+    for tex in textures:
+        burst = tex in ("shard_A", "spark_streak")
+        result[tex] = dict(color=color, rate=24 if burst else 2, lifetime=0.5,
+                           size=0.6 if burst else 5, speed=[3, 8] if burst else [0, 0],
+                           spread=180, light=0.8, grid=4 if tex.endswith("_4x4") else 1)
+    return result
+
+
+def emitters(recipe):
+    if not isinstance(recipe, dict) or not recipe:
+        raise ValueError("Expected texture names mapped to emitter settings")
+    limits = {"rate": 10000, "lifetime": 20, "size": 10000, "light": 1, "spread": 180}
+    for name, spec in recipe.items():
+        if not re.fullmatch(r"[a-zA-Z0-9_-]+", name) or not isinstance(spec, dict):
+            raise ValueError("Invalid emitter " + name)
+        if set(spec) != set(limits) | {"color", "speed", "grid"}:
+            raise ValueError("Expected color, speed, grid, rate, lifetime, size, light, spread")
+        for key, upper in limits.items():
+            value = spec[key]
+            if type(value) not in (float, int) or not 0 <= value <= upper:
+                raise ValueError("Invalid " + key)
+        rgb, speed = spec["color"], spec["speed"]
+        if (not isinstance(rgb, list) or len(rgb) != 3
+                or any(type(v) is not int or not 0 <= v <= 255 for v in rgb)
+                or not isinstance(speed, list) or len(speed) != 2
+                or any(type(v) not in (int, float) or not math.isfinite(v) for v in speed)
+                or speed[0] > speed[1] or type(spec["grid"]) is not int
+                or spec["grid"] not in (1, 4, 8) or not spec["lifetime"] or not spec["size"]):
+            raise ValueError("Invalid emitter settings for " + name)
+    return recipe
 
 
 def image(path, size):
@@ -68,6 +104,8 @@ def animation(path):
 
 
 def prepare(kind, row, folder, size, files=None):
+    folder = folder.resolve()
+
     def texture(path, size):
         if files is None:
             return image(path, size)
@@ -89,11 +127,14 @@ def prepare(kind, row, folder, size, files=None):
             return {}
         return dict(nodes=animation(path))
     if kind == "vfx":
-        names, color = EFFECTS[row["preset"]]
-        return dict(
-            color=color,
-            maps={n: texture(safe("VFX/Textures/" + n + ".png"), size) for n in names},
-        )
+        settings = emitters(row["recipe"] if "recipe" in row else preset(row["preset"]))
+        maps = {}
+        for name in settings:
+            path = safe("VFX/Textures/" + name + ".png")
+            if not path.is_file():
+                raise ValueError("Missing texture " + name)
+            maps[name] = texture(path, size)
+        return dict(emitters=settings, maps=maps)
     root = safe(row["path"])
     if kind == "material":
         settings = json.loads((root / "meta.json").read_text(encoding="utf-8"))[
@@ -135,7 +176,8 @@ def main(args, folder, version, png_module):
         description="Prepare local resources for Codex.",
     )
     p.add_argument("kind", choices=KINDS)
-    p.add_argument("query", nargs="+", help="English tags or exact catalogue name")
+    p.add_argument("query", nargs="+", help="Exact catalogue name or custom effect label")
+    p.add_argument("--recipe", type=Path, help="Custom VFX JSON keyed by texture name")
     p.add_argument("--at", nargs=3, type=float, default=[0, 3, 0])
     p.add_argument("--slot", help="Unique identifier, defaults to resource name")
     p.add_argument(
@@ -151,20 +193,13 @@ def main(args, folder, version, png_module):
         p.error("Invalid position")
     if not (folder / "INDEX.md").exists():
         p.error("Run install without --lite")
-    matches = [
-        (label, r)
-        for cat, label, r in catalog.query(catalog.index(folder, version), a.query, -1)
-        if cat == KINDS[a.kind]
-    ]
-    if not matches:
-        p.error("No match. Search with assets first.")
-    label, row = max(
-        matches,
-        key=lambda pair: (
-            pair[0].casefold() == " ".join(a.query).casefold(),
-            float(pair[1].get("score") or 0),
-        ),
-    )
+    label = " ".join(a.query)
+    if a.recipe:
+        if a.kind != "vfx":
+            p.error("--recipe requires vfx")
+        row = {"recipe": json.loads(a.recipe.read_text(encoding="utf-8"))}
+    else:
+        label, row = catalog.exact(catalog.index(folder, version), KINDS[a.kind], label)
     slot = a.slot or ("sky" if a.kind == "sky" else label)
     if not re.fullmatch("[a-zA-Z0-9_-]{1,60}", slot):
         p.error("Invalid slot")

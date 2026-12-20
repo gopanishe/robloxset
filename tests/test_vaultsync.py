@@ -73,6 +73,8 @@ class VaultTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         v.portal(self.vault, root)
         self.assertFalse(base.exists())
+        for key in ("map-builder", "stud-voxel"):
+            self.assertTrue((base.parent / "Навыки" / f"rs-{key}.md").is_file())
         note = base / "Game/docs/roblox/Project Hub.md"
         v.write(note, b"legacy")
         v.portal(self.vault, root)

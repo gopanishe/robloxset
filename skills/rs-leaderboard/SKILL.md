@@ -5,7 +5,7 @@ description: Roblox. Глобальные и сезонные таблицы л�
 
 # Глобальные и сезонные таблицы лидеров
 
-Работай из корня игры по выводу `robloxset router`. R guide leaderboard показывает материалы. Прочитай нужные разделы «Global Leaderboards End to End» и связанных исходников через --section. Проверь модуль через R brief "Leaderboard" --topic leaderboard --module Leaderboard и сравни с кодом проекта.
+Работай из корня игры по выводу `robloxset router`. R guide leaderboard показывает материалы. Прочитай нужные разделы «Global Leaderboards End to End» и связанных исходников через --section. Проверь модуль через R deps Leaderboard и сравни с кодом проекта.
 
 ## Исходные условия
 

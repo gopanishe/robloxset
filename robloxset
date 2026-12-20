@@ -15,6 +15,7 @@ sys.dont_write_bytecode = True
 RUNTIME = Path(__file__).resolve().parent / "runtime"
 sys.path.insert(0, str(RUNTIME))
 import catalog
+import localpacks
 import workflow
 import vaultsync
 
@@ -136,12 +137,48 @@ def onboarding():
     print(cli, "router")
     print(cli, 'init "MyGame"')
     print('cd "MyGame"')
-    print(cli, 'brief "сделай карту"')
-    print(cli, "study world art assets visual")
+    print(cli, "skills")
+    print(cli, "packs")
+    print(cli, "review start")
+    print(cli, "study KEY")
     print(cli, "review", flush=True)
 
 
-def install(lite=False):
+def download_assets(background):
+    KIT.mkdir(parents=True, exist_ok=True)
+    log = KIT / "download-assets.log"
+    if background:
+        options = (
+            {"creationflags": subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP}
+            if WIN else {"start_new_session": True}
+        )
+        with log.open("ab") as stream:
+            process = subprocess.Popen(
+                [sys.executable, "-u", str(ROOT / "robloxset"), "download-assets", "--wait-assets"],
+                stdin=subprocess.DEVNULL, stdout=stream, stderr=subprocess.STDOUT,
+                env={**os.environ, "PYTHONIOENCODING": "utf-8", "ROBLOXSET_HOME": str(KIT)},
+                **options,
+            )
+        print(f"Фоновый процесс {process.pid}. Журнал: {log}")
+        return
+    with (KIT / "download-assets.lock").open("a+b") as lock:
+        try:
+            if WIN:
+                import msvcrt
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise SystemExit("Загрузка уже запущена.")
+        print("Установка ассетов LihFolk и 8 пакетов", flush=True)
+        png_module()
+        import curated
+        curated.install(KIT, SHA)
+        print("Каталог готов.", flush=True)
+
+
+def install(lite=False, wait_assets=False):
     KIT.mkdir(parents=True, exist_ok=True)
     print("Shared library:", KIT, flush=True)
     setup_vault()
@@ -150,35 +187,7 @@ def install(lite=False):
     onboarding()
     binaries()
     if not lite:
-        png_module()
-        print("Checking LihFolk assets (1.4 GB on first download)", flush=True)
-        assets()
-        catalog.index(ASSETS, SHA)
-
-
-def assets():
-    marker = ASSETS / ".version"
-    if (
-        marker.exists()
-        and marker.read_text(encoding="utf-8") == SHA
-        and (ASSETS / "INDEX.md").exists()
-    ):
-        return
-    if ASSETS.exists():
-        raise SystemExit(f"Unmanaged assets at {ASSETS}")
-    url = "lihfolk-cy/v2-vault/releases/download/v2.5.0/LIH.FOLK.VAULT.V2.FULL.zip"
-    with (
-        fetch(url, "full.zip", SHA) as archive,
-        tempfile.TemporaryDirectory(dir=KIT) as tmp,
-    ):
-        for entry in archive.infolist():
-            if entry.filename.startswith("LihFolk Asset Pack/"):
-                archive.extract(entry, tmp)
-        folder = Path(tmp) / "LihFolk Asset Pack"
-        if not (folder / "INDEX.md").exists():
-            raise SystemExit("Missing asset index")
-        (folder / ".version").write_text(SHA)
-        folder.rename(ASSETS)
+        download_assets(background=not wait_assets)
 
 
 def routes():
@@ -189,7 +198,8 @@ def routes():
         files = []
         for ref in refs.split():
             folder = (
-                sources / ref[1:]
+                KIT / "local-packs" / ref[1:]
+                if ref.startswith("~") else sources / ref[1:]
                 if ref.startswith("+")
                 else ROOT
                 / "references/ash"
@@ -198,7 +208,7 @@ def routes():
             if ref in seen:
                 raise SystemExit("Duplicate route or reference: " + ref)
             seen.add(ref)
-            files.append(folder / ("SKILL.md" if ref.startswith("+") else "source.md"))
+            files.append(folder / ("SKILL.md" if ref.startswith(("+", "~")) else "source.md"))
         table[key] = (title, files, links.split(), rule)
     for title, files, links, rule in table.values():
         for link in links:
@@ -221,6 +231,14 @@ def guide(keys, full=False, section=None, rubric=None):
         title, files, links, rule = table[key]
         print("rs-" + key, title, rule, sep="\n")
         print(ROOT / "skills" / ("rs-" + key) / "SKILL.md")
+        pack = workflow.pack_name(key)
+        if pack:
+            problem = localpacks.check(KIT, pack)
+            if problem:
+                print(problem)
+                files = []
+            else:
+                print("Blender", files[0].parent)
         note = workflow.topics()[key][0]
         if (VAULT / note).is_file():
             print(VAULT / note)
@@ -229,9 +247,6 @@ def guide(keys, full=False, section=None, rubric=None):
             print("Отсутствует заметка Vault V2", note)
         print("Справочники по порядку, только для нужной темы:")
         extra = []
-        for parent in workflow.SKILLS[key][-1].split():
-            extra.append(ROOT / "skills" / ("rs-" + parent) / "SKILL.md")
-            extra.extend(table[parent][1])
         quality = vaultsync.sources(KIT, PACKS["lih"][1]) / "quality-score"
         if key == "quality":
             for area in [rubric] if rubric else RUBRICS:
@@ -288,8 +303,13 @@ def guide(keys, full=False, section=None, rubric=None):
 
 
 def search(words):
+    if words and words[0] == "vfx-textures":
+        for path in sorted((ASSETS / "VFX/Textures").glob("*.png")):
+            if all(word.casefold() in path.stem.casefold() for word in words[1:]):
+                print(path.stem, path)
+        return
     db = catalog.index(ASSETS, SHA)
-    for category, label, row in catalog.query(db, words, 10):
+    for category, label, row in catalog.query(db, words, -1):
         print(category, label, json.dumps(row, ensure_ascii=False))
 
 
@@ -323,7 +343,17 @@ def doctor(lite=False):
     for name, path in checks.items():
         print("OK" if path.is_file() else "MISSING", name, path)
     table = routes()
-    files = [f for _, refs, _, _ in table.values() for f in refs]
+    files = []
+    for key, (_, refs, _, _) in table.items():
+        pack = workflow.pack_name(key)
+        if pack:
+            problem = localpacks.check(KIT, pack)
+            if problem and not refs[0].parent.exists():
+                print("OPTIONAL", problem)
+                continue
+            print("INCOMPLETE" if problem else "OK", "rs-" + key, problem or refs[0])
+            files.extend(refs[0].parent / file for file in localpacks.PACKS[pack])
+        files.extend(refs)
     files.extend(ROOT / "skills" / ("rs-" + k) / "SKILL.md" for k in table)
     files.extend(VAULT / note for note, _ in workflow.topics().values())
     files.extend(VAULT / row[2] for row in workflow.WORLD)
@@ -439,7 +469,10 @@ def attach(dest):
     old = agents.read_text(encoding="utf-8") if agents.exists() else ""
     prompt = "Для Roblox выполни `robloxset router` и следуй инструкциям. Навыки доступны через `robloxset guide KEY`."
     previous = prompt
-    prompt += ' До реализации запусти robloxset brief "задача", прочитай навыки и Vault через robloxset study KEY. Запиши решения и проверки через robloxset review plan и review check.'
+    prompt += ' Начни задачу с robloxset review start. Сам выбери навыки и ассеты по запросу и проекту через robloxset skills и assets. Прочитай выбранные материалы через robloxset study KEY. Запиши решения и проверки через robloxset review plan и review check.'
+    # Migrate the previous generated instruction without touching custom lines.
+    old = old.replace(previous + ' До реализации запусти robloxset brief "задача", прочитай навыки и Vault через robloxset study KEY. Запиши решения и проверки через robloxset review plan и review check.', previous)
+    old = old.replace(prompt.replace("skills и assets", "skills, packs и assets"), previous)
     text = old.replace(prompt, previous).replace(previous, prompt).replace(
         "Для Roblox прочитай tools/robloxset/ROUTER.md. Если файл отсутствует, инициализируй подмодуль tools/robloxset.",
         prompt,
@@ -485,8 +518,23 @@ def main():
         and "--help" not in sys.argv
         and "-h" not in sys.argv
     ):
-        if not (ASSETS / "INDEX.md").exists():
-            install()
+        if not (ASSETS / "INDEX.md").exists() and not any((KIT / "AssetPacks").glob("*/index.json")):
+            raise SystemExit(f'Нет ассетов. Запусти в терминале: "{sys.executable}" "{ROOT / "robloxset"}" download-assets')
+    if sys.argv[1:2] == ["asset-add"]:
+        import assetpacks
+
+        parser = argparse.ArgumentParser(description="Index local asset ZIPs or folders and refresh gallery.html")
+        parser.add_argument("sources", nargs="+", type=Path)
+        for source in parser.parse_args(sys.argv[2:]).sources:
+            assetpacks.install(KIT, source)
+        catalog.gallery(ASSETS, catalog.index(ASSETS, SHA))
+        return
+    if sys.argv[1:2] == ["packs"]:
+        for source in sys.argv[2:]:
+            localpacks.install(KIT, source)
+        for name, path in localpacks.available(KIT):
+            print(name, path)
+        return
     if sys.argv[1:2] == ["vault-refresh"]:
         setup_vault()
         vaultsync.portal(VAULT, ROOT)
@@ -501,14 +549,16 @@ def main():
         import review
 
         if sys.argv[1] == "study":
-            return review.study(sys.argv[2:], ROOT, VAULT, workflow.topics())
+            return review.study(sys.argv[2:], ROOT, VAULT, workflow.topics(), KIT)
         return review.main(sys.argv[2:])
-    if sys.argv[1:2] == ["brief"]:
-        import brief
+    if sys.argv[1:2] == ["deps"]:
+        import deps
 
-        return brief.main(
-            sys.argv[2:], vaultsync.sources(KIT, PACKS["lih"][1]), KIT, VAULT, routes()
-        )
+        if not sys.argv[2:]:
+            raise ValueError("deps MODULE [MODULE ...]")
+        source = vaultsync.sources(KIT, PACKS["lih"][1])
+        deps.dependencies(source / "lihfolk-systems/src", sys.argv[2:], Path("src"))
+        return
     if sys.argv[1:2] == ["skills"]:
         for key, (title, *_) in routes().items():
             if all(
@@ -520,8 +570,7 @@ def main():
     if sys.argv[1:2] == ["board"]:
         return workflow.board(VAULT, routes())
     if sys.argv[1:2] == ["next"]:
-        action, keys = workflow.current()
-        print("Дальше —", action, workflow.tags(keys))
+        print(workflow.current())
         return
     if sys.argv[1:2] == ["roadmap"]:
         path = Path("ROADMAP.md")
@@ -541,7 +590,7 @@ def main():
         return placement.main(sys.argv[2:], ASSETS, SHA)
     parser = argparse.ArgumentParser(
         description="Robloxset • Codex + Roblox Studio",
-        epilog="Start: python3 robloxset router | install | init MyGame | brief TASK | study KEY | review | Search: assets tree | Studio: place --help or import --help | Diagnose: doctor",
+        epilog="Start: python3 robloxset router | install | init MyGame | skills | packs | deps MODULE | study KEY | review | Search: asset-add ZIP | assets tree | Studio: place --help or import --help | Diagnose: doctor",
     )
     parser.add_argument(
         "command",
@@ -553,11 +602,12 @@ def main():
             "board",
             "map",
             "roadmap",
-            "brief",
+            "deps", "packs",
             "skills",
             "import",
             "init",
             "install",
+            "download-assets",
             "update",
             "doctor",
             "guide",
@@ -576,6 +626,7 @@ def main():
     parser.add_argument("--rubric", choices=RUBRICS)
     parser.add_argument("--section", help="Heading substring or ? for headings")
     parser.add_argument("--local", action="store_true", help="skip launcher and Studio configuration")
+    parser.add_argument("--wait-assets", action="store_true", help="download assets in the foreground")
     parser.add_argument("--lite", action="store_true", help="skip assets")
     parser.add_argument(
         "--no-studio",
@@ -594,13 +645,15 @@ def main():
             parser.error("init [PATH]")
         attach(Path(a.args[0] if a.args else ".").resolve())
     elif cmd == "install":
-        install(a.lite)
+        install(a.lite, a.wait_assets)
         if not a.local:
             register()
             if not a.no_studio:
                 configure()
-        print("Установка завершена.", "Ассеты пропущены." if a.lite else "Каталог готов.")
+        print("Основные инструменты установлены.", "Ассеты пропущены." if a.lite else "")
         onboarding()
+    elif cmd == "download-assets":
+        download_assets(background=not a.wait_assets)
     elif cmd == "update":
         if output("git", "-C", ROOT, "status", "--porcelain"):
             raise SystemExit(f"Сохрани изменения в {ROOT} перед обновлением")
@@ -617,7 +670,6 @@ def main():
     elif cmd == "assets":
         search(a.args)
     elif cmd == "serve":
-        workflow.show("serve")
         run(binary("rojo"), "serve", *a.args)
     elif cmd == "check":
         with tempfile.TemporaryDirectory() as tmp:
@@ -650,19 +702,7 @@ def main():
 
 
 if __name__ == "__main__":
-    command = sys.argv[1] if len(sys.argv) > 1 else "help"
-    failed = True
     try:
         main()
-        failed = False
-    except SystemExit as exc:
-        failed = bool(exc.code)
-        raise
     except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as err:
-        sys.exit(f"Robloxset: {err}. Check install, doctor and Studio connection.")
-    finally:
-        if (
-            command not in ("study", "review", "router", "install", "receipt", "serve", "next", "board", "map", "vault-refresh")
-            or failed
-        ):
-            workflow.show(command, sys.argv[2:], failed)
+        sys.exit(f"Robloxset: {err}")

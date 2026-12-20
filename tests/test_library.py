@@ -54,7 +54,7 @@ class ResourceTests(unittest.TestCase):
                         self.assertTrue(any(x[0] == "Pose" for x in data["nodes"]))
                     else:
                         self.assertTrue(data["maps"])
-        self.assertEqual(counts, dict(animation=9, material=204, sky=48, vfx=3))
+        self.assertEqual(counts, dict(animation=9, material=101 if (folder / ".curated").exists() else 204, sky=48, vfx=3))
 
 
 class IntegrationTests(unittest.TestCase):
@@ -62,10 +62,10 @@ class IntegrationTests(unittest.TestCase):
         files = set((ROOT / "references").glob("*/*/source.md"))
         routed = [f for _, refs, _, _ in cli["routes"]().values() for f in refs]
         self.assertEqual(len(files), 40)
-        self.assertEqual(len(routed), 62)
-        self.assertEqual(len(set(routed)), 62)
+        self.assertEqual(len(routed), 64)
+        self.assertEqual(len(set(routed)), 64)
         self.assertEqual(sum(f in files for f in routed), 40)
-        self.assertEqual(sum(f.name == "SKILL.md" for f in routed), 22)
+        self.assertEqual(sum(f.name == "SKILL.md" for f in routed), 24)
 
     def test_image_roles(self):
         data = {"maps": {"Back": "SkyBk", "Up": "SkyUp"}}
@@ -99,7 +99,7 @@ class NativeTests(unittest.TestCase):
             self.assertIn('"slot": "pine"', out.read_text())
             for kind, name in [
                 ("animation", "SwordHeavy"),
-                ("material", "bark_cedar_003"),
+                ("material", "bark_cedar_009"),
                 ("sky", "clear_day_azure_000"),
                 ("vfx", "IceBall"),
             ]:

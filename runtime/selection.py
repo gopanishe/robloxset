@@ -10,11 +10,10 @@ def shortlist(db, terms):
     for term in dict.fromkeys(terms):
         matches = [(label, row) for cat, label, row in catalog.query(db, [term], -1)
                    if cat == "Models" and row.get("preview")]
-        matches.sort(key=lambda pair: -float(pair[1].get("score") or 0))
-        found[term] = [label for label, _ in matches[:6]]
+        found[term] = [label for label, _ in matches]
         print(term, "·", len(matches))
-        for label, row in matches[:6]:
-            print(label, row.get("dims_studs"), db.parent / "assets" / row["preview"])
+        for label, row in matches:
+            print(label, row.get("dims_studs") or row.get("size_units"), db.parent / "assets" / row["preview"])
     return found
 
 

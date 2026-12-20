@@ -5,7 +5,7 @@ description: Roblox. Магазин, каталог и покупка товар
 
 # Магазин, каталог и покупка товаров
 
-Работай из корня игры по выводу `robloxset router`. R guide shop показывает материалы. Прочитай нужные разделы «Shop with Game Passes and Developer Products End to End» и связанных исходников через --section. Проверь модуль через R brief "Shop" --topic shop --module Shop и сравни с кодом проекта.
+Работай из корня игры по выводу `robloxset router`. R guide shop показывает материалы. Прочитай нужные разделы «Shop with Game Passes and Developer Products End to End» и связанных исходников через --section. Проверь модуль через R deps Shop и сравни с кодом проекта.
 
 ## Исходные условия
 

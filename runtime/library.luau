@@ -144,17 +144,19 @@ else
 		local emitter = Instance.new("ParticleEmitter")
 		emitter.Name = id
 		emitter.TextureContent = content(id)
-		emitter.Color = ColorSequence.new(Color3.fromRGB(table.unpack(cfg.color)))
-		emitter.LightEmission = 0.8
-		local burst = id:find("shard") or id:find("spark")
-		emitter.Speed = burst and NumberRange.new(3, 8) or NumberRange.new(0)
-		emitter.SpreadAngle = Vector2.new(180, 180)
-		emitter.Rate = burst and 24 or 2
-		emitter.Size = NumberSequence.new(burst and 0.6 or 5)
-		emitter.Lifetime = NumberRange.new(0.5)
+		local spec = cfg.emitters[id]
+		emitter.Color = ColorSequence.new(Color3.fromRGB(table.unpack(spec.color)))
+		emitter.LightEmission = spec.light
+		emitter.Speed = NumberRange.new(spec.speed[1], spec.speed[2])
+		emitter.SpreadAngle = Vector2.new(spec.spread, spec.spread)
+		emitter.Rate = spec.rate
+		emitter.Size = NumberSequence.new(spec.size)
+		emitter.Lifetime = NumberRange.new(spec.lifetime)
 		emitter.Transparency = NumberSequence.new(0, 1)
-		if id:find("4x4") then
-			emitter.FlipbookLayout = Enum.ParticleFlipbookLayout.Grid4x4
+		if spec.grid > 1 then
+			emitter.FlipbookLayout = if spec.grid == 4
+				then Enum.ParticleFlipbookLayout.Grid4x4
+				else Enum.ParticleFlipbookLayout.Grid8x8
 			emitter.FlipbookMode = Enum.ParticleFlipbookMode.OneShot
 		end
 		emitter.Parent = anchor

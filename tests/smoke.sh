@@ -18,23 +18,30 @@ test ! -e tools/robloxset
 test ! -e .gitmodules
 test ! -e .agents/skills
 "$r" router | grep "Roblox Director"
-"$r" brief "сделай карту" | grep rs-world
-"$r" brief "Сделай карту в стиле Steal an Egg" --topic world --topic art > "$tmp/egg.log"
-head -10 "$tmp/egg.log" | grep "rs-assets rs-visual"
-"$r" review | grep "rs-visual skill — vault —"
+"$r" review start
+if "$r" brief "map" > "$tmp/removed.log" 2>&1; then exit 1; fi
+grep -q "invalid choice" "$tmp/removed.log"
+"$r" skills world | grep rs-world
+"$r" skills blender | grep rs-map-builder
+"$r" guide rs-stud-voxel | grep rs-stud-voxel
+"$r" study map-builder stud-voxel > "$tmp/blender.log"
+"$r" review | grep "rs-map-builder skill ✓ pack"
+"$r" review | grep "rs-stud-voxel skill ✓ pack"
+"$r" review start
 "$r" map start TestZone
 "$r" review | grep "Пропущено: rs-assets"
 "$r" study world > "$tmp/study.log"
+if "$r" review | grep -q "^rs-visual skill"; then exit 1; fi
+"$r" study visual > "$tmp/visual.log"
 "$r" review plan "landmark" | grep landmark
 "$r" review check "spawn" | grep spawn
 "$r" review | grep "rs-world skill ✓ vault ✓"
 "$r" review | grep "rs-visual skill ✓ vault ✓"
-"$r" brief "пещера" > "$tmp/brief.log"
-"$r" review | grep "rs-world skill — vault —"
+"$r" review start | grep "Нет записей study"
 "$r" check
 "$r" doctor --lite
 "$r" guide quality --rubric animation
-"$r" brief shop --topic shop --module Shop | grep Receipts
+"$r" deps Shop | grep Receipts
 echo local-only >> "docs/roblox/Project Hub.md"
 echo local-only >> ROADMAP.md
 echo existing >> AGENTS.md
@@ -62,7 +69,7 @@ echo '{"name":"preserve"}' > "$tmp/old/custom.project.json"
 test ! -e "$tmp/old/default.project.json"
 grep -q preserve "$tmp/old/custom.project.json"
 test -f "docs/roblox/Project Hub.md"
-"$r" map build Port forest --seed 42
+"$r" map build Port forest --seed 42 --style alpine
 test -f docs/roblox/maps/Port/forest-*/Map.rbxmx
-"$r" map next Port | grep rs-art
+"$r" map next Port | grep "map shortlist Port"
 echo PASS

@@ -23,17 +23,20 @@ class MapTests(unittest.TestCase):
     def test_pipeline_and_preservation(self):
         self.run_map("start", "Port")
         path = self.folder / "Stages.md"
-        self.assertIn("rs-art", maps.pending(self.folder))
+        self.assertNotIn("rs-art", path.read_text())
+        path.write_text("- [ ] Pier\n- [ ] Harbor")
+        self.assertIn("Pier", maps.pending(self.folder))
         path.write_text(path.read_text().replace("[ ]", "[x]", 1))
         Path("ROADMAP.md").write_text("keep")
         self.run_map("start", "Port")
         self.assertEqual(Path("ROADMAP.md").read_text(), "keep")
-        self.assertIn("rs-world", maps.pending(self.folder))
+        self.assertIn("Harbor", maps.pending(self.folder))
+        self.assertNotIn("Pier", maps.pending(self.folder))
         self.assertEqual((maps.DOC / "World Design.md").read_text().count("Port]"), 1)
 
     def test_all_builds(self):
         for kind in worldgen.KINDS:
-            self.run_map("build", "Port", kind)
+            self.run_map("build", "Port", kind, "--style", "coastal")
             path = next(self.folder.glob(kind + "-*/Map.rbxmx"))
             count, errors = maps.audit(path, 600)
             self.assertFalse(errors)
@@ -44,7 +47,21 @@ class MapTests(unittest.TestCase):
             worldgen.generate("forest", 1), worldgen.generate("forest", 2)
         )
 
+    def test_custom_layout(self):
+        path = Path("parts.json")
+        parts = [["Dock", "wood", 1, 0, 3, 5, 1, 10, 0.3, True]]
+        path.write_text(json.dumps(parts))
+        args = ("build", "Port", "custom", "--layout", str(path), "--style", "twilight")
+        self.run_map(*args)
+        recipe = next(self.folder.glob("custom-*/Recipe.json"))
+        self.assertEqual(json.loads(recipe.read_text())["parts"], parts)
+        parts[0][5] = -1
+        path.write_text(json.dumps(parts))
+        with self.assertRaises(ValueError):
+            self.run_map(*args)
+
     def test_palette(self):
+        self.run_map("memory", "--style", "alpine")
         self.run_map("build", "Port", "house")
         path = maps.DOC / "Art Direction.md"
         path.write_text(path.read_text().replace("FFD678", "123ABC"))
@@ -83,23 +100,35 @@ class MapTests(unittest.TestCase):
         frames = Path("frames")
         frames.mkdir()
         pair = self.folder / "review-01"
+        views = {k: [i, 1, 1, 0, 0, 0] for i, k in enumerate(("spawn", "path", "base"))}
+        (self.folder / "Views.json").write_text(json.dumps(views))
+        with self.assertRaises(ValueError):
+            maps.rubric(self.folder)
+        (self.folder / "Rubric.json").write_text('{"Light":3,"Focus":1}')
         for phase in ("before", "after"):
-            for name in maps.VIEWS:
+            for name in views:
                 (frames / (name + ".png")).write_bytes(b"\x89PNG" + (name + phase).encode())
             self.run_map(
                 "capture", "Port", phase, "--studio", "test", "--frames", "frames"
             )
             report = pair / phase / "Report.md"
             report.write_text(
-                report.read_text().replace("= ?", "= 1" if phase == "before" else "= 2")
+                report.read_text().replace("Light = ?", "Light = 1" if phase == "before" else "Light = 2").replace("Focus = ?", "Focus = 2")
             )
         self.assertEqual(len(list(pair.glob("*/*.png"))), 6)
         with self.assertRaises(SystemExit):
             self.run_map("score", "Port")
         report.write_text(report.read_text().replace("[ ]", "[x]"))
         self.run_map("score", "Port")
-        self.assertIn("Изменение 5.0", self.output.getvalue())
+        self.assertIn("Изменение 3.75", self.output.getvalue())
         self.assertTrue(maps.verified(pair))
+        rubric = pair / "Rubric.json"
+        original = rubric.read_text()
+        rubric.write_text('{"Light":1,"Focus":1}')
+        self.assertFalse(maps.verified(pair))
+        with self.assertRaises(ValueError):
+            self.run_map("score", "Port")
+        rubric.write_text(original)
         (pair / "after/base.png").unlink()
         self.assertFalse(maps.verified(pair))
 

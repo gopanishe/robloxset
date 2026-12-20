@@ -119,7 +119,7 @@ def export(a, code):
 
 def main(args, folder, version):
     parser = argparse.ArgumentParser()
-    parser.add_argument("query", nargs="+")
+    parser.add_argument("query", nargs="+", help="Exact model name from assets")
     parser.add_argument(
         "--at", nargs=3, type=float, required=True, metavar=("X", "Y", "Z")
     )
@@ -134,16 +134,12 @@ def main(args, folder, version):
     ):
         parser.error("Invalid slot or coordinates")
     db = catalog.index(folder, version)
-    candidates = [
-        r
-        for cat, name, r in catalog.query(db, a.query, -1)
-        if cat == "Models" and int(r["tris"]) <= a.budget
-    ]
-    if not candidates:
-        parser.error("No matching models")
-    row = max(candidates, key=lambda r: (float(r["score"]), -int(r["tris"])))
+    label, row = catalog.exact(db, "Models", " ".join(a.query))
+    if int(row["tris"]) > a.budget:
+        parser.error("Selected model exceeds triangle budget")
     path = (folder / row["path"]).resolve()
-    if not path.is_relative_to(folder / "Models") or path.suffix != ".glb":
+    root = folder.parent / "AssetPacks" if row.get("pack") else folder / "Models"
+    if not path.is_relative_to(root) or path.suffix.lower() != ".glb":
         raise ValueError(path)
     if a.files:
         return print(json.dumps({"Model": str(path)}))
@@ -153,9 +149,11 @@ def main(args, folder, version):
         aid = str(json.loads(a.ids.read_text(encoding="utf-8")).get("Model", ""))
         if not re.fullmatch("[1-9][0-9]*", aid):
             raise ValueError("Invalid Model ID")
+    if row.get("pack") and not aid:
+        parser.error("Use --files for native GLB import, then --ids with the imported Model ID")
     params = dict(
         slot=a.slot,
-        name=path.stem,
+        name=label,
         x=a.at[0],
         y=a.at[1],
         z=a.at[2],

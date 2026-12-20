@@ -172,7 +172,7 @@ def portal(vault, root):
 
     add(
         "Пайплайн.md",
-        "# Разработка игры\n\n"
+        "# Примеры этапов разработки. Выбери подходящие для проекта\n\n"
         + "\n\n".join(
             f"## {i}. {name}\n\n{goal}\n\n{workflow.GATES[i - 1]}\n\n"
             + " · ".join(f"[[Robloxset/Навыки/rs-{k}]]" for k in keys.split())

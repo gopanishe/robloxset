@@ -60,11 +60,6 @@ STEPS = [
         "На целевом устройстве повтори маршрут. Запиши кадры, память, Output и результат.",
     ),
 ]
-VIEWS = {
-    "spawn": [0, 6, 56, 0, 4, 0],
-    "path": [0, 6, 16, 0, 4, -32],
-    "base": [24, 6, 8, 0, 4, 8],
-}
 GATES = ["Опора и пересечения", "Путь и спавн", "Коллизии", "Бюджет устройства"]
 LABELS = ["Композиция", "Навигация", "Стиль", "Свет", "Плотность", "Масштаб"]
 
@@ -82,11 +77,11 @@ def create(path, text):
             f.write(text + "\n")
 
 
-def memory(style="alpine"):
-    colors = gen.palette(style)
+def memory(style=None):
+    colors = gen.palette(style) if style else dict.fromkeys(gen.ROLES, "??????")
     notes = {
         "Game Design": "## Обещание игроку\n\n## Первые 30 секунд\n\n## Действие → награда → новая цель\n\n## Критерий успеха",
-        "Art Direction": f"Стартовая палитра {style}. Изменяй HEX после названия роли. Новые сборки прочитают эти цвета.\n\n"
+        "Art Direction": f"Палитра {style or 'проекта'}. Изменяй HEX после названия роли. Новые сборки прочитают эти цвета.\n\n"
         + "\n".join(f"- {k} #{v}" for k, v in colors.items())
         + "\n\n## Референсы и ограничения\n\n## Силуэты, пропорции, материалы\n\n## Время суток и контраст цели\n\n## Подтверждённый кадр",
         "World Design": "## Районы и ориентиры\n\n## Маршрут и масштаб\n\n## Карты\n\nДля новой зоны выполни robloxset map start NAME.",
@@ -139,7 +134,7 @@ def memory(style="alpine"):
 
 
 def steps():
-    return "\n".join(
+    return "Примеры этапов. Адаптируй под задачу.\n" + "\n".join(
         f"{i}. **{title}** · {skill} — {goal}"
         for i, (title, skill, goal) in enumerate(STEPS, 1)
     )
@@ -153,15 +148,10 @@ def link(note, text):
 
 
 def start(folder):
-    create(
-        folder / "Stages.md",
-        f"# {folder.name} · [[World Design]]\n\nОтметь выполненный этап [x] и добавь наблюдение под ним.\n\n"
-        + "\n\n".join(
-            f"- [ ] {i}. {title} · {skill} — {goal}"
-            for i, (title, skill, goal) in enumerate(STEPS, 1)
-        ),
-    )
-    create(folder / "Views.json", json.dumps(VIEWS, indent=2))
+    create(folder / "Stages.md", f"# {folder.name} · [[World Design]]\n\n"
+           "Добавь этапы зоны строками `- [ ] Название` и приложи наблюдения.")
+    create(folder / "Views.json", json.dumps(dict.fromkeys(["spawn", "path", "base"], []), indent=2))
+    create(folder / "Rubric.json", "{}")
     link("World Design", f"- [{folder.name}](maps/{folder.name}/Stages.md)")
 
 
@@ -172,6 +162,9 @@ def digest(pair):
             h.update(path.relative_to(pair).as_posix().encode())
             h.update(local(path).read_bytes())
     h.update(local(pair / "Views.json").read_bytes())
+    rubric = local(pair / "Rubric.json")
+    if rubric.is_file():
+        h.update(rubric.read_bytes())
     return h.hexdigest()
 
 
@@ -183,24 +176,30 @@ def verified(pair):
 
 def gaps(folder):
     if not selection.ready(local(folder / "Assets.json")):
-        yield f"rs-assets · map shortlist {folder.name} tree rock fence → map select {folder.name} NAME или --skip 'причина'"
+        yield f"rs-assets · map shortlist {folder.name} TAG ... → map select {folder.name} NAME или --skip 'причина'"
     if not any(verified(pair) for pair in folder.glob("review-*")):
         yield f"rs-visual · нужны spawn/path/base до и после, отчёты и успешный map score {folder.name}"
 
 
 def pending(folder):
-    stage = "Проверь итоговый отчёт и критерий этапа в ROADMAP.md."
-    number = len(STEPS) + 1
-    for line in (folder / "Stages.md").read_text(encoding="utf-8").splitlines():
-        if line.startswith(("- [ ]", "- [~]")):
-            stage = line[6:]
-            if stage.split(".")[0].isdigit():
-                number = int(stage.split(".")[0])
-            break
-    for gap in gaps(folder):
-        if number >= (5 if gap.startswith("rs-assets") else 9):
-            return gap
-    return stage
+    stages = local(folder / "Stages.md").read_text(encoding="utf-8").splitlines()
+    open_items = [line for line in stages if line.startswith(("- [ ]", "- [~]"))]
+    return "\n".join([*open_items, *gaps(folder)]) or "Нет открытых пунктов"
+
+
+def layout(path, colors):
+    parts = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(parts, list) or not parts:
+        raise ValueError("Expected non-empty JSON part list")
+    for part in parts:
+        if (not isinstance(part, list) or len(part) != 10
+                or not isinstance(part[0], str) or not part[0].isprintable()
+                or not isinstance(part[1], str) or part[1] not in colors
+                or not all(type(v) in (float, int) and math.isfinite(v) for v in part[2:9])
+                or not all(0 < v <= 2048 for v in part[5:8])
+                or type(part[9]) is not bool):
+            raise ValueError("Expected [name, role, x, y, z, w, h, d, yawRadians, solid]")
+    return parts
 
 
 def build(folder, a):
@@ -208,15 +207,19 @@ def build(folder, a):
     colors = dict(re.findall(r"^- (\w+) #([0-9a-fA-F]{6})\s*$", text, re.M))
     if a.style:
         colors = gen.palette(a.style)
-    if set(gen.ROLES) - colors.keys():
+    if a.kind != "custom" and set(gen.ROLES) - colors.keys():
         raise ValueError("Заполни роли HEX в Art Direction.md или выбери --style")
     if a.curve and max(map(abs, a.curve)) > 10000:
         raise ValueError("Координаты кривой за пределами ±10000")
     if a.curve and a.kind not in ("river", "road"):
         raise ValueError("--curve только для road и river")
     curve = list(zip(a.curve[::2], a.curve[1::2])) if a.curve else None
-    parts = gen.generate(a.kind, a.seed, curve)
+    if (a.kind == "custom") != bool(a.layout):
+        raise ValueError("Use custom with --layout FILE")
+    parts = layout(a.layout, colors) if a.layout else gen.generate(a.kind, a.seed, curve)
     config = dict(kind=a.kind, seed=a.seed, curve=curve, palette=colors)
+    if a.layout:
+        config["parts"] = parts
     key = hashlib.sha256(
         json.dumps([config, parts], sort_keys=True).encode()
     ).hexdigest()[:12]
@@ -289,20 +292,29 @@ def audit(path, budget):
     return len(parts), errors
 
 
-def frame_data(views, frames):
+def camera_names(views):
     # Older projects used overview instead of the base camera.
+    if not isinstance(views, dict):
+        raise ValueError("Expected camera object")
     names = ("spawn", "path", "base" if "base" in views else "overview")
-    if not set(names) <= views.keys() or len({tuple(views[n][:3]) for n in names}) != 3:
-        raise ValueError("Нужны три разные позиции камер")
-    seen = set()
+    if set(views) != set(names):
+        raise ValueError("Expected spawn, path and base cameras")
     for name in names:
         values = views[name]
         if (
-            len(values) != 6
-            or not all(map(math.isfinite, values))
+            not isinstance(values, list) or len(values) != 6
+            or not all(type(v) in (int, float) and math.isfinite(v) for v in values)
             or values[:3] == values[3:]
         ):
             raise ValueError("Нужны xyz камеры и xyz цели для " + name)
+    if len({tuple(views[n][:3]) for n in names}) != 3:
+        raise ValueError("Нужны три разные позиции камер")
+    return names
+
+
+def frame_data(views, frames):
+    seen = set()
+    for name in camera_names(views):
         matches = [
             frames / (name + "." + ext)
             for ext in ("png", "jpg", "jpeg")
@@ -332,12 +344,30 @@ def capture(views, dest, frames):
         (dest / filename).write_bytes(data)
 
 
+def rubric(folder):
+    path = local(folder / "Rubric.json")
+    if not path.exists() and (folder / "before/Evidence.json").is_file():
+        return dict(zip(LABELS, [3, 3, 2, 2, 1, 1]))
+    if not path.is_file():
+        raise ValueError("Создай Rubric.json в папке зоны")
+    weights = json.loads(path.read_text())
+    if (not isinstance(weights, dict) or not weights
+            or any(not re.fullmatch(r"[\w][\w .()-]*", k) or k != k.strip()
+                   or type(v) not in (int, float) or not math.isfinite(v) or v <= 0
+                   for k, v in weights.items()) or not math.isfinite(sum(weights.values()))):
+        raise ValueError("Заполни Rubric.json положительными весами критериев")
+    return weights
+
+
 def review(folder, a):
     before = folder / "before"
     dest = local(folder / a.phase)
+    weights = rubric(folder)
     views = json.loads((folder / "Views.json").read_text())
     if a.phase == "after":
         prior = json.loads((before / "Evidence.json").read_text())
+        if prior.get("weights", weights) != weights:
+            raise ValueError("Изменились веса")
         if (prior["views"], prior["studio"], prior["client"]) != (
             views,
             a.studio,
@@ -355,20 +385,20 @@ def review(folder, a):
         dest.mkdir()
         for f in Path(tmp).iterdir():
             f.rename(dest / f.name)
-    create(
-        dest / "Evidence.json",
-        json.dumps(dict(views=views, studio=a.studio, client=a.client)),
-    )
+    evidence = dict(views=views, studio=a.studio, client=a.client)
+    if (folder / "Rubric.json").exists():
+        evidence["weights"] = weights
+    create(dest / "Evidence.json", json.dumps(evidence))
     report = dest / "Report.md"
     lines = [f"# {folder.parent.name} · {folder.name} · {a.phase}"]
-    for name in ("spawn", "path", "base" if "base" in views else "overview"):
+    for name in camera_names(views):
         image = next(dest.glob(name + ".*"))
         lines.append(f"![{name}]({image.name})")
     lines += [
-        "## Оценка W1–W6",
+        "## Оценка по Rubric.json",
         "Для каждого пункта укажи 0, 1 или 2 вместо ? и добавь наблюдение после оценки.",
     ]
-    lines += [f"- {label} = ?" for label in LABELS]
+    lines += [f"- {label} = ?" for label in weights]
     lines += ["## Проверки в игре", *[f"- [ ] {g}" for g in GATES]]
     create(report, "\n\n".join(lines))
     link(
@@ -379,33 +409,37 @@ def review(folder, a):
 
 
 def score(folder):
+    weights = rubric(folder)
     views = json.loads(local(folder / "Views.json").read_text())
     previous = None
     for phase in ("before", "after"):
         evidence = json.loads(local(folder / phase / "Evidence.json").read_text())
         frames = {data for _, data in frame_data(views, folder / phase)}
+        if evidence.get("weights", weights) != weights:
+            raise ValueError("Изменились веса")
         if evidence["views"] != views or (previous and previous != evidence):
             raise ValueError("Камеры, Studio или режим не совпадают")
         if previous and frames == prior_frames:
             raise ValueError("Обе серии кадров совпадают")
         previous, prior_frames = evidence, frames
+    total = sum(weights.values())
     scores = []
     details = []
     for phase in ("before", "after"):
         text = (folder / phase / "Report.md").read_text(encoding="utf-8")
         values = []
-        for label in LABELS:
-            match = re.search(rf"^- {label} = ([012])\b", text, re.M)
+        for label in weights:
+            match = re.search(rf"^- {re.escape(label)} = ([012])\b", text, re.M)
             if not match:
                 raise ValueError(f"Заполни {phase} · {label}")
             values.append(int(match[1]))
-        value = sum(x * w for x, w in zip(values, [3, 3, 2, 2, 1, 1])) * 10 / 24
+        value = sum(x * (w / total) for x, w in zip(values, weights.values())) * 5
         scores.append(value)
         details.append(values)
         print(phase, round(value, 2), "/ 10")
     print("Изменение", round(scores[1] - scores[0], 2))
     remaining = [g for g in GATES if not re.search(rf"^- \[[xX]\] {g}\b", text, re.M)]
-    diffs = [f"- {label} · {old} → {new}" for label, old, new in zip(LABELS, *details)]
+    diffs = [f"- {label} (вес {weights[label]}) · {old} → {new}" for label, old, new in zip(weights, *details)]
     summary = (
         f"## {folder.parent.name} · {folder.name} · {scores[0]:.2f} → {scores[1]:.2f}\n\n"
         + "\n".join(diffs)
@@ -431,7 +465,7 @@ def main(args, db=None):
     for action in ("memory", "start", "next", "shortlist", "select", "build", "audit", "capture", "score"):
         c = sub.add_parser(action)
         if action == "memory":
-            c.add_argument("--style", choices=gen.STYLES, default="alpine")
+            c.add_argument("--style", choices=gen.STYLES)
             continue
         c.add_argument("name", type=slug)
         if action == "shortlist":
@@ -442,7 +476,8 @@ def main(args, db=None):
         if action in ("build", "audit"):
             c.add_argument("--budget", type=int, default=600)
         if action == "build":
-            c.add_argument("kind", choices=gen.KINDS)
+            c.add_argument("kind", choices=[*gen.KINDS, "custom"])
+            c.add_argument("--layout", type=Path)
             c.add_argument("--seed", type=int, default=42)
             c.add_argument("--curve", nargs=6, type=int)
             c.add_argument("--style", choices=gen.STYLES)
@@ -493,10 +528,14 @@ def main(args, db=None):
         pair = local(folder / ("review-" + a.review))
         if a.action == "score":
             return score(pair)
-        create(
-            pair / "Views.json",
-            local(folder / "Views.json").read_text(encoding="utf-8"),
-        )
+        if not (pair / "Views.json").exists():
+            if a.phase != "before":
+                raise ValueError("Сначала выполни capture before")
+            views = json.loads(local(folder / "Views.json").read_text())
+            camera_names(views)
+            weights = rubric(folder)
+            create(pair / "Rubric.json", json.dumps(weights, ensure_ascii=False))
+            create(pair / "Views.json", json.dumps(views))
         review(pair, a)
         return
-    print("Дальше —", pending(folder))
+    print(pending(folder))

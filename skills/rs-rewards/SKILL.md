@@ -5,7 +5,7 @@ description: Roblox. Ежедневные награды, промокоды и 
 
 # Ежедневные награды, промокоды и серии входов
 
-Работай из корня игры по выводу `robloxset router`. R guide rewards показывает материалы. Прочитай нужные разделы «Daily Rewards System End to End» и связанных исходников через --section. Проверь модуль через R brief "DailyRewards" --topic rewards --module DailyRewards и сравни с кодом проекта.
+Работай из корня игры по выводу `robloxset router`. R guide rewards показывает материалы. Прочитай нужные разделы «Daily Rewards System End to End» и связанных исходников через --section. Проверь модуль через R deps DailyRewards и сравни с кодом проекта.
 
 ## Исходные условия
 

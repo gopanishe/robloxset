@@ -5,7 +5,7 @@ description: Roblox. Квесты, цепочки заданий и цели.
 
 # Квесты, цепочки заданий и цели
 
-Работай из корня игры по выводу `robloxset router`. R guide quests показывает материалы. Прочитай нужные разделы «Quest Chain System End to End» и связанных исходников через --section. Проверь модуль через R brief "Quests" --topic quests --module Quests и сравни с кодом проекта.
+Работай из корня игры по выводу `robloxset router`. R guide quests показывает материалы. Прочитай нужные разделы «Quest Chain System End to End» и связанных исходников через --section. Проверь модуль через R deps Quests и сравни с кодом проекта.
 
 ## Исходные условия
 

@@ -5,7 +5,7 @@ description: Roblox. Инвентарь, слоты, экипировка и п�
 
 # Инвентарь, слоты, экипировка и предметы
 
-Работай из корня игры по выводу `robloxset router`. R guide inventory показывает материалы. Прочитай нужные разделы «Saved Inventory End to End» и связанных исходников через --section. Проверь модуль через R brief "Inventory" --topic inventory --module Inventory и сравни с кодом проекта.
+Работай из корня игры по выводу `robloxset router`. R guide inventory показывает материалы. Прочитай нужные разделы «Saved Inventory End to End» и связанных исходников через --section. Проверь модуль через R deps Inventory и сравни с кодом проекта.
 
 ## Исходные условия
 
