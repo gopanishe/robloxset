@@ -1,8 +1,0 @@
-.DS_Store
-__pycache__/
-.ruff_cache/
-
-.obsidian/
-
-# Local installation with third-party assets
-/test/

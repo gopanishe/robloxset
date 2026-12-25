@@ -1,2 +1,0 @@
-# Empty final TSV fields require a trailing tab.
-runtime/*.tsv whitespace=-blank-at-eol
