@@ -29,7 +29,7 @@ PACKS = [*LIBRARIES, 'vault', *BLENDER]
 # Upgrade only pristine entry points from the original Lite installer.
 LEGACY = {
     'roblox-pipeline': ('f265793fd3fffae449aa0b699d3ba21cdcf3ab00b1adff5d86e2030cfe6aa3ad', '50a9cd2203d7d6f3c5fb866394d08d9ca76b2e75c7dddf90e22f0167cf240f3f'),
-    'roblox-setup': ('a3c2d9437d9e00bc5853330ff9222d50adae715cc6e269710ca9acb93b4cd70a', '658c85c9264340a92aa9876c0f020e6b612cfacd78e6a1e9785b7c0e7403faf5'),
+    'roblox-setup': ('a3c2d9437d9e00bc5853330ff9222d50adae715cc6e269710ca9acb93b4cd70a', '658c85c9264340a92aa9876c0f020e6b612cfacd78e6a1e9785b7c0e7403faf5', '0edd3e296d03e6de213c154b809ac0eadb4965851349ef113afc964229238a29'),
 }
 PARTS = json.loads((SOURCE/'assets.json').read_text())
 ASSETS = list(PARTS)[1:]
@@ -91,7 +91,7 @@ def display_path(path):
     return '~/' + path.relative_to(HOME).as_posix() if path.is_relative_to(HOME) else path.as_posix()
 
 
-def update_rules(path, kit, folders, vault, project):
+def update_rules(path, kit, folders, vault_target, project):
     old = path.read_bytes().decode() if path.exists() else ''
     if path.name == 'AGENTS.md' and BEGIN in old:
         for client in ('codex', 'opencode'):
@@ -102,9 +102,8 @@ def update_rules(path, kit, folders, vault, project):
         f'{client}: `{folder}/roblox-pipeline/SKILL.md` и `{folder}/roblox-setup/SKILL.md`.'
         for client, folder in sorted(folders.items())
     )
-    vault_path = vault or kit/VAULT
-    vault_label = (vault_path.relative_to(project).as_posix()
-                   if project and vault_path.is_relative_to(project) else display_path(vault_path))
+    vault_label = (vault_target.relative_to(project).as_posix()
+                   if project and vault_target.is_relative_to(project) else display_path(vault_target))
     block = f"""{BEGIN}
 Для разработки Roblox открой roblox-pipeline, для настройки — roblox-setup. Выбери путь своего CLI от корня игры.
 {entries}
@@ -120,12 +119,16 @@ def update_rules(path, kit, folders, vault, project):
     return old + ('\n\n' if old else '') + block + '\n'
 
 
-def plan_files(kit, destinations, selected, vault, personal):
+def plan_files(kit, destinations, selected, vault_target, install_vault, personal):
     shared = ['ROADMAP.md'] if personal else []
-    if 'vault' in selected and vault is None:
-        shared.extend([VAULT, 'LihFolk/AGENTS.md', 'LihFolk/LICENSE.md',
+    if install_vault and personal:
+        shared.extend(['LihFolk/AGENTS.md', 'LihFolk/LICENSE.md',
                        'LihFolk/agents', 'LihFolk/commands'])
     copies = {kit/name: SOURCE/name for name in shared}
+    if install_vault:
+        copies[vault_target] = SOURCE/VAULT
+        if not personal:
+            copies[vault_target/'LihFolk-LICENSE.md'] = SOURCE/'LihFolk/LICENSE.md'
     skills = [SOURCE/SKILLS/name for name in LEGACY]
     for key, directory in LIBRARIES.items():
         if key in selected:
@@ -192,25 +195,29 @@ def main():
     if SOURCE in kit.parents or project == SOURCE or kit == project:
         parser.error('Choose distinct source, project and resource folders')
     vault = args.vault_path.expanduser().resolve() if args.vault_path else None
-    if vault is None and previous_vault and previous_kit and previous_vault != previous_kit/VAULT:
+    default_vault = project/Path(VAULT).name if project else kit/VAULT
+    if (vault is None and previous_vault and previous_kit
+            and previous_vault not in (default_vault, previous_kit/VAULT)):
         vault = previous_vault
-    if vault:
-        try:
-            with (vault/'_tools/vault.py').open('rb') as script:
-                script.read(1)
-        except OSError as error:
-            raise ValueError(f'Cannot read LihFolk Vault at {vault}: {error}. '
-                             'Use --vault-path with the readable, existing vault folder.') from error
     preset = args.preset or ('custom' if args.add else 'minimal')
     selected = set(PRESETS[preset]).union(args.add or [])
+    vault_target = vault or default_vault
+    install_vault = 'vault' in selected and vault is None
+    if vault or (install_vault and vault_target.exists()):
+        try:
+            with (vault_target/'_tools/vault.py').open('rb') as script:
+                script.read(1)
+        except OSError as error:
+            raise ValueError(f'Cannot read LihFolk Vault at {vault_target}: {error}. '
+                             'Use --vault-path with the readable, existing vault folder.') from error
     if 'assets' in selected:
         selected.update(ASSETS)
     archive = args.archive.expanduser() if args.archive else HOME/'RobloxStudioKit/full.zip'
     if not args.archive and not archive.is_file():
         archive = None
     print('Robloxset Lite  →', kit)
-    if vault:
-        print('Existing Vault:', vault)
+    if vault or install_vault:
+        print('Vault:', vault_target)
     print('CLI:', ', '.join(clients), '| Pipeline + Setup +', ', '.join(sorted(selected)) or 'ROADMAP')
     routes, destinations = {}, set()
     for client in clients:
@@ -221,8 +228,8 @@ def main():
         folder = project/skills if project else global_skills
         routes.setdefault(path, {})[client] = skills if project else display_path(folder)
         destinations.add(folder)
-    rules = {path: update_rules(path, kit, folders, vault, project) for path, folders in routes.items()}
-    copies = plan_files(kit, destinations, selected, vault, args.personal)
+    rules = {path: update_rules(path, kit, folders, vault_target, project) for path, folders in routes.items()}
+    copies = plan_files(kit, destinations, selected, vault_target, install_vault, args.personal)
     pending = {}
     for dest, src in copies.items():
         if dest == src:
