@@ -28,8 +28,8 @@ BLENDER = {'map': 'roblox-map-builder', 'voxel': 'lihfolk-stud-voxel'}
 PACKS = [*LIBRARIES, 'vault', *BLENDER]
 # Upgrade only pristine entry points from the original Lite installer.
 LEGACY = {
-    'roblox-pipeline': 'f265793fd3fffae449aa0b699d3ba21cdcf3ab00b1adff5d86e2030cfe6aa3ad',
-    'roblox-setup': 'a3c2d9437d9e00bc5853330ff9222d50adae715cc6e269710ca9acb93b4cd70a',
+    'roblox-pipeline': ('f265793fd3fffae449aa0b699d3ba21cdcf3ab00b1adff5d86e2030cfe6aa3ad', '50a9cd2203d7d6f3c5fb866394d08d9ca76b2e75c7dddf90e22f0167cf240f3f'),
+    'roblox-setup': ('a3c2d9437d9e00bc5853330ff9222d50adae715cc6e269710ca9acb93b4cd70a', '658c85c9264340a92aa9876c0f020e6b612cfacd78e6a1e9785b7c0e7403faf5'),
 }
 PARTS = json.loads((SOURCE/'assets.json').read_text())
 ASSETS = list(PARTS)[1:]
@@ -91,7 +91,7 @@ def display_path(path):
     return '~/' + path.relative_to(HOME).as_posix() if path.is_relative_to(HOME) else path.as_posix()
 
 
-def update_rules(path, kit, folders):
+def update_rules(path, kit, folders, vault, project):
     old = path.read_bytes().decode() if path.exists() else ''
     if path.name == 'AGENTS.md' and BEGIN in old:
         for client in ('codex', 'opencode'):
@@ -102,11 +102,15 @@ def update_rules(path, kit, folders):
         f'{client}: `{folder}/roblox-pipeline/SKILL.md` и `{folder}/roblox-setup/SKILL.md`.'
         for client, folder in sorted(folders.items())
     )
+    vault_path = vault or kit/VAULT
+    vault_label = (vault_path.relative_to(project).as_posix()
+                   if project and vault_path.is_relative_to(project) else display_path(vault_path))
     block = f"""{BEGIN}
 Для разработки Roblox открой roblox-pipeline, для настройки — roblox-setup. Выбери путь своего CLI от корня игры.
 {entries}
 Остальные навыки ищи рядом с roblox-pipeline. Пути skills/ из инструкций LihFolk относятся к этому каталогу.
-Общая папка ресурсов — `{display_path(kit)}`. В ней ищи Vault в `LihFolk/LihFolk Vault V2` и ассеты в `Assets` (LIHFOLK_ASSETS).
+Общая папка ресурсов — `{display_path(kit)}`. В ней ищи ассеты в `Assets` (LIHFOLK_ASSETS).
+Путь Vault — `{vault_label}`. При необходимости ищи `_tools/vault.py` от корня Vault. Если папка недоступна, сообщи об этом и продолжи доступную работу.
 Пути examples/ и references/ в навыках Blender разрешай от `Blender/<имя-навыка>` в общей папке. Скрипты бери из навыка проекта.
 {END}"""
     if BEGIN in old or END in old:
@@ -116,12 +120,11 @@ def update_rules(path, kit, folders):
     return old + ('\n\n' if old else '') + block + '\n'
 
 
-def plan_files(kit, destinations, selected):
-    shared = ['ROADMAP.md', 'INSTALL.md', 'assets.json', 'install.py']
-    if 'vault' in selected:
-        shared.extend([VAULT, 'LihFolk/AGENTS.md', 'LihFolk/LICENSE.md'])
-    if 'lihfolk' in selected:
-        shared.extend(['LihFolk/agents', 'LihFolk/commands', 'LihFolk/LICENSE.md'])
+def plan_files(kit, destinations, selected, vault, personal):
+    shared = ['ROADMAP.md'] if personal else []
+    if 'vault' in selected and vault is None:
+        shared.extend([VAULT, 'LihFolk/AGENTS.md', 'LihFolk/LICENSE.md',
+                       'LihFolk/agents', 'LihFolk/commands'])
     copies = {kit/name: SOURCE/name for name in shared}
     skills = [SOURCE/SKILLS/name for name in LEGACY]
     for key, directory in LIBRARIES.items():
@@ -148,31 +151,66 @@ def plan_files(kit, destinations, selected):
     return copies
 
 
+def previous_paths(rules, project):
+    for path in dict.fromkeys(rules):
+        if not path.is_file():
+            continue
+        body = path.read_text(encoding='utf-8')
+        if BEGIN not in body or END not in body:
+            continue
+        lines = body.split(BEGIN, 1)[1].split(END, 1)[0].splitlines()
+        paths = []
+        for label in ('Общая папка ресурсов — `', 'Путь Vault — `'):
+            value = next((line[len(label):].split('`', 1)[0]
+                          for line in lines if line.startswith(label)), None)
+            paths.append((project / Path(value).expanduser()).resolve() if value else None)
+        if paths[0]:
+            return paths
+    return None, None
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--agent', nargs='+', choices=[*CLIENTS, 'all'], required=True)
     scope = parser.add_mutually_exclusive_group()
     scope.add_argument('--project', type=Path, default=Path.cwd(), help='Game folder (default: current directory)')
     scope.add_argument('--global', dest='personal', action='store_true')
-    parser.add_argument('--dest', type=Path)
+    parser.add_argument('--dest', type=Path, help='Shared resource folder (default: ~/Robloxset)')
+    parser.add_argument('--vault-path', type=Path, help='Use an existing Vault in place')
     parser.add_argument('--preset', choices=PRESETS, default=None)
     parser.add_argument('--add', nargs='+', choices=[*PACKS,*ASSETS,'assets'])
     parser.add_argument('--archive', type=Path)
     parser.add_argument('--apply', action='store_true')
     args = parser.parse_args()
     project = None if args.personal else args.project.expanduser().resolve()
-    kit = (args.dest or HOME/'Robloxset').expanduser().resolve()
-    if SOURCE in kit.parents or project == SOURCE or (project and (kit == project or project in kit.parents)):
-        parser.error('Choose a shared folder outside the game and a game separate from the source')
+    clients = [key for key in CLIENTS if 'all' in args.agent or key in args.agent]
+    previous_kit, previous_vault = previous_paths(
+        [project/CLIENTS[client][0] for client in clients] +
+        [project/client[0] for client in CLIENTS.values()], project
+    ) if project else (None, None)
+    kit = (args.dest or previous_kit or HOME/'Robloxset').expanduser().resolve()
+    if SOURCE in kit.parents or project == SOURCE or kit == project:
+        parser.error('Choose distinct source, project and resource folders')
+    vault = args.vault_path.expanduser().resolve() if args.vault_path else None
+    if vault is None and previous_vault and previous_kit and previous_vault != previous_kit/VAULT:
+        vault = previous_vault
+    if vault:
+        try:
+            with (vault/'_tools/vault.py').open('rb') as script:
+                script.read(1)
+        except OSError as error:
+            raise ValueError(f'Cannot read LihFolk Vault at {vault}: {error}. '
+                             'Use --vault-path with the readable, existing vault folder.') from error
     preset = args.preset or ('custom' if args.add else 'minimal')
     selected = set(PRESETS[preset]).union(args.add or [])
     if 'assets' in selected:
         selected.update(ASSETS)
-    clients = [key for key in CLIENTS if 'all' in args.agent or key in args.agent]
     archive = args.archive.expanduser() if args.archive else HOME/'RobloxStudioKit/full.zip'
     if not args.archive and not archive.is_file():
         archive = None
     print('Robloxset Lite  →', kit)
+    if vault:
+        print('Existing Vault:', vault)
     print('CLI:', ', '.join(clients), '| Pipeline + Setup +', ', '.join(sorted(selected)) or 'ROADMAP')
     routes, destinations = {}, set()
     for client in clients:
@@ -183,8 +221,8 @@ def main():
         folder = project/skills if project else global_skills
         routes.setdefault(path, {})[client] = skills if project else display_path(folder)
         destinations.add(folder)
-    rules = {path: update_rules(path, kit, folders) for path, folders in routes.items()}
-    copies = plan_files(kit, destinations, selected)
+    rules = {path: update_rules(path, kit, folders, vault, project) for path, folders in routes.items()}
+    copies = plan_files(kit, destinations, selected, vault, args.personal)
     pending = {}
     for dest, src in copies.items():
         if dest == src:
@@ -200,7 +238,7 @@ def main():
                 current = dest/'SKILL.md'
                 if current.is_symlink():
                     raise ValueError(f'Existing link: {current}')
-                if hashlib.sha256(current.read_bytes()).hexdigest() == LEGACY.get(dest.name):
+                if hashlib.sha256(current.read_bytes()).hexdigest() in LEGACY.get(dest.name, ()):
                     pending[current] = src/'SKILL.md'
                     print('Upgrade:', current)
                 elif current.read_bytes() != (src/'SKILL.md').read_bytes():
@@ -219,28 +257,33 @@ def main():
     if not args.apply:
         print('Preview only. Add --apply to install.')
         return
-    kit.mkdir(parents=True,exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=kit) as scratch:
-        stage = Path(scratch)
-        for key in parts:
-            print('Extract:', key, flush=True)
-            unpack(download(key,archive), stage)
-        for item in stage.iterdir():
-            dest = assets/item.name
-            if not dest.exists():
-                assets.mkdir(exist_ok=True)
-                item.rename(dest)
-        for dest, src in pending.items():
-            dest.parent.mkdir(parents=True,exist_ok=True)
-            if src.is_dir():
-                with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
-                    exclude = ['.DS_Store', '__pycache__']
-                    if dest.parent in destinations and dest.name in BLENDER.values():
-                        exclude.extend(['examples', 'references'])
-                    shutil.copytree(src, Path(tmp)/'copy', ignore=shutil.ignore_patterns(*exclude))
-                    (Path(tmp)/'copy').rename(dest)
-            else:
-                shutil.copy2(src,dest)
+    if parts or any(dest.is_relative_to(kit) for dest in pending):
+        try:
+            kit.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory(dir=kit) as scratch:
+                stage = Path(scratch)
+                for key in parts:
+                    print('Extract:', key, flush=True)
+                    unpack(download(key, archive), stage)
+                for item in stage.iterdir():
+                    dest = assets/item.name
+                    if not dest.exists():
+                        assets.mkdir(exist_ok=True)
+                        item.rename(dest)
+        except PermissionError as error:
+            raise ValueError(f'Shared resources are inaccessible at {kit}: {error}. '
+                             'Choose a folder writable by this session with --dest.') from error
+    for dest, src in pending.items():
+        dest.parent.mkdir(parents=True,exist_ok=True)
+        if src.is_dir():
+            with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+                exclude = ['.DS_Store', '__pycache__']
+                if dest.parent in destinations and dest.name in BLENDER.values():
+                    exclude.extend(['examples', 'references'])
+                shutil.copytree(src, Path(tmp)/'copy', ignore=shutil.ignore_patterns(*exclude))
+                (Path(tmp)/'copy').rename(dest)
+        else:
+            shutil.copy2(src,dest)
     if project and not (project/'ROADMAP.md').exists():
         project.mkdir(parents=True,exist_ok=True)
         shutil.copy2(SOURCE/'ROADMAP.md',project/'ROADMAP.md')
@@ -253,7 +296,7 @@ def main():
         if path.exists():
             shutil.copymode(path, tmp.name)
         Path(tmp.name).replace(path)
-    print('Ready:', kit)
+    print('Ready:', project or kit)
 
 
 if __name__=='__main__':
